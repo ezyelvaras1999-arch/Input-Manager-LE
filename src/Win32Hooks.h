@@ -100,6 +100,9 @@ struct DiCallbacks {
     void (*onData)(DevKind kind, const DIDEVICEOBJECTDATA* d, DWORD n) = nullptr;
     // Return true to hide the mouse from the game right now.
     bool (*blockMouse)() = nullptr;
+    // Hide keys from the game (the observers above still see the real state).
+    void (*filterKeyboardState)(uint8_t* keys256) = nullptr;
+    DWORD (*filterKeyboardData)(DIDEVICEOBJECTDATA* d, DWORD n) = nullptr;  // returns the new count
     void (*onFrame)() = nullptr;  // every call, on the thread that reads input
 };
 

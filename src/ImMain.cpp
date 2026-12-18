@@ -26,6 +26,10 @@ Engine g_engine;
 CRITICAL_SECTION g_cbLock;
 std::vector<IM::EventCallback> g_callbacks;
 bool g_logEvents = false;
+bool g_blockMouse = true, g_blockPadNav = true, g_blockPadConfirm = true;
+bool g_blockKey[256];
+volatile LONG g_nMouseBlocked = 0, g_nKeysBlocked = 0, g_nPadBlocked = 0;
+double g_lastDiag = 0;
 double g_lastSave = 0;
 
 // ------------------------------------------------------------------ events out
@@ -82,8 +86,35 @@ void OnFrame() {
     g_engine.Tick(t);
     cursorfix::FrameTick();
     if (t - g_lastSave > 1.0) { g_lastSave = t; SaveIfDirty(); }
+    if (t - g_lastDiag > 5.0) {
+        g_lastDiag = t;
+        static LONG lm = 0, lk = 0, lp = 0;
+        if (g_nMouseBlocked != lm || g_nKeysBlocked != lk || g_nPadBlocked != lp) {
+            w32::Log("KHA OS capture: hub=%d mouse calls hidden=%ld key events hidden=%ld pad frames filtered=%ld",
+                     cursorfix::HubOpen() ? 1 : 0, (long)g_nMouseBlocked, (long)g_nKeysBlocked, (long)g_nPadBlocked);
+            lm = g_nMouseBlocked; lk = g_nKeysBlocked; lp = g_nPadBlocked;
+        }
+    }
 }
-bool BlockMouse() { return cursorfix::MouseCaptured(); }
+bool BlockMouse() {
+    if (!g_blockMouse || !cursorfix::MouseCaptured()) return false;
+    InterlockedIncrement(&g_nMouseBlocked);
+    return true;
+}
+void FilterKeyboardState(uint8_t* k) {
+    if (!cursorfix::MouseCaptured()) return;
+    for (int i = 0; i < 256; ++i)
+        if (g_blockKey[i] && k[i]) { k[i] = 0; InterlockedIncrement(&g_nKeysBlocked); }
+}
+DWORD FilterKeyboardData(DIDEVICEOBJECTDATA* d, DWORD n) {
+    if (!cursorfix::MouseCaptured()) return n;
+    DWORD o = 0;
+    for (DWORD i = 0; i < n; ++i) {
+        if (d[i].dwOfs < 256 && g_blockKey[d[i].dwOfs]) { InterlockedIncrement(&g_nKeysBlocked); continue; }
+        d[o++] = d[i];
+    }
+    return o;
+}
 
 // XInput: gamepad buttons use the same codes as the original (266 + XInput mask; triggers 9 / 10).
 w32::XInputGetStateFn g_origXInput = nullptr;
@@ -106,6 +137,15 @@ DWORD WINAPI HookXInput(DWORD index, XINPUT_STATE* st) {
         if (lt != g_prevLT) { g_prevLT = lt; Feed(kGamepadBase + 9, lt); }
         if (rt != g_prevRT) { g_prevRT = rt; Feed(kGamepadBase + 10, rt); }
         OnFrame();
+        if ((g_blockPadNav || g_blockPadConfirm) && cursorfix::MouseCaptured()) {
+            XINPUT_GAMEPAD& g = st->Gamepad;
+            if (g_blockPadNav) {
+                g.wButtons &= (WORD)~(XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT);
+                g.sThumbLX = 0; g.sThumbLY = 0;
+            }
+            if (g_blockPadConfirm) g.wButtons &= (WORD)~XINPUT_GAMEPAD_A;
+            InterlockedIncrement(&g_nPadBlocked);
+        }
     }
     return r;
 }
@@ -215,6 +255,19 @@ public:
 };
 Api g_api;
 
+// DirectInput scan codes: W A S D, arrows | E, Space, Enter, numpad Enter
+const char* kDefaultNav = "17,30,31,32,200,203,205,208";
+const char* kDefaultConfirm = "18,57,28,156";
+void ParseKeys(const std::string& list) {
+    size_t i = 0;
+    while (i < list.size()) {
+        size_t j = list.find(',', i);
+        if (j == std::string::npos) j = list.size();
+        try { int v = std::stoi(list.substr(i, j - i)); if (v > 0 && v < 256) g_blockKey[v] = true; } catch (...) {}
+        i = j + 1;
+    }
+}
+
 void LoadSettings() {
     Ini ini;
     float hold = 0.5f, win = 0.35f;
@@ -226,11 +279,27 @@ void LoadSettings() {
         win = s.GetFloat("TapWindow", win);
         cursor = s.GetBool("UnifiedCursor", true);
         g_logEvents = s.GetBool("LogEvents", false);
+        if (!s.Find("BlockMouse")) {  // settings file from an older version: add the new keys
+            s.SetInt("BlockMouse", 1); s.SetInt("BlockNavigationKeys", 1); s.SetInt("BlockConfirmKeys", 1);
+            s.Set("NavigationKeys", kDefaultNav); s.Set("ConfirmKeys", kDefaultConfirm);
+            s.SetInt("BlockPadNavigation", 1); s.SetInt("BlockPadConfirm", 1);
+            ini.Save(path);
+        }
+        g_blockMouse = s.GetBool("BlockMouse", true);
+        g_blockPadNav = s.GetBool("BlockPadNavigation", true);
+        g_blockPadConfirm = s.GetBool("BlockPadConfirm", true);
+        memset(g_blockKey, 0, sizeof(g_blockKey));
+        if (s.GetBool("BlockNavigationKeys", true)) ParseKeys(s.Find("NavigationKeys") ? *s.Find("NavigationKeys") : kDefaultNav);
+        if (s.GetBool("BlockConfirmKeys", true)) ParseKeys(s.Find("ConfirmKeys") ? *s.Find("ConfirmKeys") : kDefaultConfirm);
     } else {
         IniSection& s = ini.Get("General");
         s.SetFloat("HoldDuration", hold); s.SetFloat("TapWindow", win);
         s.SetInt("UnifiedCursor", 1); s.SetInt("LogEvents", 0);
+        s.SetInt("BlockMouse", 1); s.SetInt("BlockNavigationKeys", 1); s.SetInt("BlockConfirmKeys", 1);
+        s.Set("NavigationKeys", kDefaultNav); s.Set("ConfirmKeys", kDefaultConfirm);
+        s.SetInt("BlockPadNavigation", 1); s.SetInt("BlockPadConfirm", 1);
         ini.Save(path);
+        ParseKeys(kDefaultNav); ParseKeys(kDefaultConfirm);
     }
     g_engine.SetDefaults(hold, win);
     cursorfix::SetEnabled(cursor);
@@ -261,6 +330,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     w32::DiCallbacks cb;
     cb.onKeyboardState = OnKeyboardState; cb.onMouseState = OnMouseState; cb.onData = OnData;
     cb.blockMouse = BlockMouse; cb.onFrame = OnFrame;
+    cb.filterKeyboardState = FilterKeyboardState; cb.filterKeyboardData = FilterKeyboardData;
     w32::InstallDirectInputHooks(cb);
     if (HANDLE t = CreateThread(nullptr, 0, XInputInstaller, nullptr, 0, nullptr)) CloseHandle(t);
     cursorfix::Start();

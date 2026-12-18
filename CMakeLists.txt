@@ -5,6 +5,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Static CRT for every target (plugins have nothing to install). Must be set BEFORE the targets are created.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_compile_options(/W3 /utf-8)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
 # Core + tests build everywhere (Linux CI runs them). The plugins are Windows x86 only.
 add_library(imcore STATIC core/ImCore.cpp)
 target_include_directories(imcore PUBLIC core)
@@ -18,10 +25,7 @@ if(WIN32)
     if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
         message(FATAL_ERROR "Skyrim Legendary Edition is 32-bit: configure with  -A Win32  (MSVC)  or an i686 toolchain.")
     endif()
-    if(MSVC)
-        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")  # static CRT, nothing to install
-        add_compile_options(/W3 /utf-8)
-    else()
+    if(NOT MSVC)
         add_link_options(-static -static-libgcc -static-libstdc++)
     endif()
 

@@ -27,6 +27,7 @@ HRESULT WINAPI HookState(void* dev, DWORD size, void* out) {
         DevKind k = ClassifyDevice(dev);
         if (k == DevKind::Keyboard && size == 256) {
             if (g_cb.onKeyboardState) g_cb.onKeyboardState((const uint8_t*)out);
+            if (g_cb.filterKeyboardState) g_cb.filterKeyboardState((uint8_t*)out);
         } else if (k == DevKind::Mouse) {
             if (g_cb.onMouseState) g_cb.onMouseState((const uint8_t*)out, size);
             if (g_cb.blockMouse && g_cb.blockMouse()) memset(out, 0, size);
@@ -42,6 +43,9 @@ HRESULT WINAPI HookData(void* dev, DWORD objSize, DIDEVICEOBJECTDATA* out, DWORD
         DevKind k = ClassifyDevice(dev);
         if (out && !(flags & DIGDD_PEEK) && objSize == sizeof(DIDEVICEOBJECTDATA) && *count != 0xFFFFFFFF && g_cb.onData)
             g_cb.onData(k, out, *count);
+        if (k == DevKind::Keyboard && out && !(flags & DIGDD_PEEK) && objSize == sizeof(DIDEVICEOBJECTDATA) &&
+            *count != 0xFFFFFFFF && g_cb.filterKeyboardData)
+            *count = g_cb.filterKeyboardData(out, *count);
         if (k == DevKind::Mouse && g_cb.blockMouse && g_cb.blockMouse()) *count = 0;
     }
     return hr;

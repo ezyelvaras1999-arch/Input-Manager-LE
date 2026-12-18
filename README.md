@@ -35,7 +35,10 @@ Key codes (same as the original): keyboard = DirectInput scan code (0-255), mous
 gamepad = 266 + XInput mask (A = 266+0x1000, RB = 266+0x200, LT = 266+9, RT = 266+10).
 Action states: 0 ignored, 1 tap, 2 hold, 4 press.
 
-`Settings.ini`: `HoldDuration`, `TapWindow`, `UnifiedCursor` (0 turns the KHA OS module off), `LogEvents` (1 logs every action).
+`Settings.ini` (`General`): `HoldDuration`, `TapWindow`, `LogEvents` (1 logs every action) and the KHA OS module:
+`UnifiedCursor` (0 turns the whole module off), `BlockMouse`, `BlockNavigationKeys` + `NavigationKeys`
+(default W A S D and the arrows), `BlockConfirmKeys` + `ConfirmKeys` (default E, Space, Enter, numpad Enter),
+`BlockPadNavigation` (D-pad and left stick), `BlockPadConfirm` (A). Key lists are DirectInput scan codes.
 
 ## Mouse Mode
 
@@ -50,7 +53,7 @@ Difference from the original: Confirm / Cancel always send A / B while Mouse Mod
 
 With KHA OS open, `KHAOS.dll` hides the Windows cursor and the game keeps moving its own, so two cursors drift apart.
 This module shows the Windows cursor (the one KHA OS follows), balances the `ShowCursor` counter when KHA OS closes and
-hides the mouse from the game meanwhile. It only activates for the KHA OS build named in `NOTICE.md`; the log says if it is idle.
+hides the mouse, the navigation keys and the confirm keys (keyboard and gamepad) from the game and its menus meanwhile. It only activates for the KHA OS build named in `NOTICE.md`; the log says if it is idle.
 The game's own (frozen) cursor can still be visible under KHA OS if a game menu is open.
 
 ## Build
