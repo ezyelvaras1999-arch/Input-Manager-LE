@@ -29,7 +29,7 @@ if(WIN32)
         add_link_options(-static -static-libgcc -static-libstdc++)
     endif()
 
-    add_library(InputManager SHARED src/ImMain.cpp src/Win32Hooks.cpp src/CursorFix.cpp)
+    add_library(InputManager SHARED src/ImMain.cpp src/Win32Hooks.cpp src/CursorFix.cpp src/InputGate.cpp)
     target_link_libraries(InputManager PRIVATE imcore)
     set_target_properties(InputManager PROPERTIES PREFIX "")
 

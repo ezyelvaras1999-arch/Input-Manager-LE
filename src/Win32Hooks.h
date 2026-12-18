@@ -46,6 +46,31 @@ inline bool Patch(void* dst, const void* src, size_t n) {
     return true;
 }
 
+// ------------------------------------------------------------------ IAT
+// Replaces an imported function in `module`'s import table. `dllPrefix` (case-insensitive, may be empty)
+// restricts the match to one DLL. `ordinal` (0 = none) also matches imports by ordinal.
+inline bool IatHook(HMODULE module, const char* dllPrefix, const char* func, WORD ordinal, void* hook, void** original) {
+    auto base = (uint8_t*)module;
+    auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    auto dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dir.VirtualAddress) return false;
+    for (auto d = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress); d->Name; ++d) {
+        const char* dll = (const char*)(base + d->Name);
+        if (dllPrefix && dllPrefix[0] && _strnicmp(dll, dllPrefix, strlen(dllPrefix)) != 0) continue;
+        auto names = (IMAGE_THUNK_DATA*)(base + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+        auto slots = (IMAGE_THUNK_DATA*)(base + d->FirstThunk);
+        for (; names->u1.AddressOfData; ++names, ++slots) {
+            bool match = false;
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) match = ordinal && IMAGE_ORDINAL(names->u1.Ordinal) == ordinal;
+            else match = strcmp((const char*)((IMAGE_IMPORT_BY_NAME*)(base + names->u1.AddressOfData))->Name, func) == 0;
+            if (!match) continue;
+            *original = (void*)slots->u1.Function;
+            return Patch((void*)&slots->u1.Function, &hook, sizeof(void*));
+        }
+    }
+    return false;
+}
+
 // ------------------------------------------------------------------ XInput
 using XInputGetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 
@@ -70,8 +95,18 @@ inline bool HookXInputFunction(uint8_t* fn, void* hook, void** original) {
     return false;
 }
 
-// Finds whichever xinput DLL the game loaded and hooks XInputGetState (waits for it to load).
+// Hooks XInputGetState: first in the game's import table (works whatever the DLL prologue is),
+// then by hot-patching the DLL function as a fallback.
 inline bool InstallXInputHook(XInputGetStateFn hook, XInputGetStateFn* original, int waitMs = 60000) {
+    {
+        void* orig = nullptr;
+        if (IatHook(GetModuleHandleA(nullptr), "xinput", "XInputGetState", 2, (void*)hook, &orig)) {
+            *original = (XInputGetStateFn)orig;
+            Log("XInput: hooked in the game's import table");
+            return true;
+        }
+        Log("XInput: not found in the game's import table, trying the DLL");
+    }
     static const char* names[] = {"xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll", "xinput1_2.dll", "xinput1_1.dll"};
     for (int waited = 0; waited <= waitMs; waited += 250) {
         for (const char* n : names) {

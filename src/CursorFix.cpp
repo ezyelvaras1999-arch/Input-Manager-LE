@@ -66,7 +66,16 @@ DWORD WINAPI Worker(void*) {
     }
     g_khaos = base;
     w32::Log(HookImport(base, "SetCursor", (void*)HookSetCursor, (void**)&g_origSetCursor)
-                 ? "CursorFix: SetCursor intercepted" : "CursorFix: could not intercept SetCursor");
+                 ? "CursorFix: KHAOS SetCursor intercepted" : "CursorFix: could not intercept SetCursor");
+    // The game itself also calls SetCursor(NULL) (menus, WM_SETCURSOR): the cursor vanished for moments.
+    // The slot is already chained to the same original, so both hooks can share it.
+    SetCursorFn gameOrig = nullptr;
+    if (w32::IatHook(GetModuleHandleA(nullptr), "user32", "SetCursor", 0, (void*)HookSetCursor, (void**)&gameOrig)) {
+        if (!g_origSetCursor) g_origSetCursor = gameOrig;
+        w32::Log("CursorFix: game SetCursor intercepted");
+    } else {
+        w32::Log("CursorFix: the game does not import SetCursor by name (only the per-frame check applies)");
+    }
     Sleep(10000);  // let the other plugins load
     ScanPanels();
     return 0;
@@ -97,6 +106,11 @@ void FrameTick() {
             CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
             if (!GetCursorInfo(&ci) || (ci.flags & CURSOR_SHOWING)) break;
             ShowCursor(TRUE); ++g_added;
+        }
+        CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
+        if (GetCursorInfo(&ci) && !ci.hCursor) {  // visible counter but no shape: something called SetCursor(NULL)
+            static HCURSOR arrow = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW);
+            SetCursor(arrow);
         }
     } else if (g_wasOpen) {
         while (g_added > 0) { ShowCursor(FALSE); --g_added; }

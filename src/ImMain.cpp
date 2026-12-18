@@ -4,6 +4,7 @@
 // Copyright (C) 2026. GPL-3.0-or-later. Derived from Input Manager (GPL-3.0).
 #include "../core/ActionStore.h"
 #include "CursorFix.h"
+#include "InputGate.h"
 #include "InputManagerAPI.h"
 #include "Win32Hooks.h"
 #include <atomic>
@@ -28,7 +29,7 @@ std::vector<IM::EventCallback> g_callbacks;
 bool g_logEvents = false;
 bool g_blockMouse = true, g_blockPadNav = true, g_blockPadConfirm = true;
 bool g_blockKey[256];
-volatile LONG g_nMouseBlocked = 0, g_nKeysBlocked = 0, g_nPadBlocked = 0;
+volatile LONG g_nMouseBlocked = 0;
 double g_lastDiag = 0;
 double g_lastSave = 0;
 
@@ -88,11 +89,11 @@ void OnFrame() {
     if (t - g_lastSave > 1.0) { g_lastSave = t; SaveIfDirty(); }
     if (t - g_lastDiag > 5.0) {
         g_lastDiag = t;
-        static LONG lm = 0, lk = 0, lp = 0;
-        if (g_nMouseBlocked != lm || g_nKeysBlocked != lk || g_nPadBlocked != lp) {
-            w32::Log("KHA OS capture: hub=%d mouse calls hidden=%ld key events hidden=%ld pad frames filtered=%ld",
-                     cursorfix::HubOpen() ? 1 : 0, (long)g_nMouseBlocked, (long)g_nKeysBlocked, (long)g_nPadBlocked);
-            lm = g_nMouseBlocked; lk = g_nKeysBlocked; lp = g_nPadBlocked;
+        static LONG lm = 0, lk = 0;
+        if (g_nMouseBlocked != lm || inputgate::BlockedEvents() != lk) {
+            w32::Log("KHA OS capture: hub=%d mouse calls hidden=%ld | game receivers patched=%ld events hidden from the game=%ld",
+                     cursorfix::HubOpen() ? 1 : 0, (long)g_nMouseBlocked, inputgate::PatchedSinks(), inputgate::BlockedEvents());
+            lm = g_nMouseBlocked; lk = inputgate::BlockedEvents();
         }
     }
 }
@@ -100,20 +101,6 @@ bool BlockMouse() {
     if (!g_blockMouse || !cursorfix::MouseCaptured()) return false;
     InterlockedIncrement(&g_nMouseBlocked);
     return true;
-}
-void FilterKeyboardState(uint8_t* k) {
-    if (!cursorfix::MouseCaptured()) return;
-    for (int i = 0; i < 256; ++i)
-        if (g_blockKey[i] && k[i]) { k[i] = 0; InterlockedIncrement(&g_nKeysBlocked); }
-}
-DWORD FilterKeyboardData(DIDEVICEOBJECTDATA* d, DWORD n) {
-    if (!cursorfix::MouseCaptured()) return n;
-    DWORD o = 0;
-    for (DWORD i = 0; i < n; ++i) {
-        if (d[i].dwOfs < 256 && g_blockKey[d[i].dwOfs]) { InterlockedIncrement(&g_nKeysBlocked); continue; }
-        d[o++] = d[i];
-    }
-    return o;
 }
 
 // XInput: gamepad buttons use the same codes as the original (266 + XInput mask; triggers 9 / 10).
@@ -137,15 +124,6 @@ DWORD WINAPI HookXInput(DWORD index, XINPUT_STATE* st) {
         if (lt != g_prevLT) { g_prevLT = lt; Feed(kGamepadBase + 9, lt); }
         if (rt != g_prevRT) { g_prevRT = rt; Feed(kGamepadBase + 10, rt); }
         OnFrame();
-        if ((g_blockPadNav || g_blockPadConfirm) && cursorfix::MouseCaptured()) {
-            XINPUT_GAMEPAD& g = st->Gamepad;
-            if (g_blockPadNav) {
-                g.wButtons &= (WORD)~(XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT);
-                g.sThumbLX = 0; g.sThumbLY = 0;
-            }
-            if (g_blockPadConfirm) g.wButtons &= (WORD)~XINPUT_GAMEPAD_A;
-            InterlockedIncrement(&g_nPadBlocked);
-        }
     }
     return r;
 }
@@ -321,7 +299,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.1.0 ---");
+    w32::Log("--- Input Manager LE 0.1.2 ---");
     LoadSettings();
     g_actionsPath = g_dir + "\\Actions.ini";
     if (LoadActions(g_engine, g_actionsPath)) w32::Log("%d action(s) loaded", (int)g_engine.ActionCount());
@@ -330,10 +308,13 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     w32::DiCallbacks cb;
     cb.onKeyboardState = OnKeyboardState; cb.onMouseState = OnMouseState; cb.onData = OnData;
     cb.blockMouse = BlockMouse; cb.onFrame = OnFrame;
-    cb.filterKeyboardState = FilterKeyboardState; cb.filterKeyboardData = FilterKeyboardData;
     w32::InstallDirectInputHooks(cb);
     if (HANDLE t = CreateThread(nullptr, 0, XInputInstaller, nullptr, 0, nullptr)) CloseHandle(t);
     cursorfix::Start();
+    inputgate::Config gc;
+    gc.blockKey = g_blockKey; gc.blockMouse = g_blockMouse; gc.blockPadNav = g_blockPadNav; gc.blockPadConfirm = g_blockPadConfirm;
+    gc.captured = [] { return cursorfix::MouseCaptured(); };
+    inputgate::Start(gc);
     return true;
 }
 

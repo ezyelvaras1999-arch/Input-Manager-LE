@@ -53,7 +53,9 @@ Difference from the original: Confirm / Cancel always send A / B while Mouse Mod
 
 With KHA OS open, `KHAOS.dll` hides the Windows cursor and the game keeps moving its own, so two cursors drift apart.
 This module shows the Windows cursor (the one KHA OS follows), balances the `ShowCursor` counter when KHA OS closes and
-hides the mouse, the navigation keys and the confirm keys (keyboard and gamepad) from the game and its menus meanwhile. It only activates for the KHA OS build named in `NOTICE.md`; the log says if it is idle.
+hides the mouse, the navigation keys and the confirm keys (keyboard and gamepad) from the game and its menus meanwhile.
+The hiding happens inside the game's own input receivers (gameplay and menus), after KHA OS has been given the events, so KHA OS keeps
+receiving everything and the game receives nothing. (Hiding at the DirectInput / XInput level would also blind KHA OS.) It only activates for the KHA OS build named in `NOTICE.md`; the log says if it is idle.
 The game's own (frozen) cursor can still be visible under KHA OS if a game menu is open.
 
 ## Build
