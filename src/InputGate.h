@@ -11,6 +11,7 @@ struct Config {
     bool (*captured)() = nullptr;    // true while input must be hidden from the game
 };
 void Start(const Config& cfg);
+void Update(const Config& cfg);  // settings changed in the page
 long BlockedEvents();
 long PatchedSinks();
 }

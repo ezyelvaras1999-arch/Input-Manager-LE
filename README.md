@@ -1,11 +1,13 @@
 # Input Manager LE (+ Mouse Mode)
 
+**0.3:** on-screen key monitor (HUD). **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
+
 Skyrim **Legendary Edition** (1.9.32.0.8) · SKSE 1.7.3 · 32-bit.
 
 Port of **Input Manager** (combos, taps and holds for keyboard, mouse and gamepad, shared by other mods)
 and **Mouse Mode** (gamepad drives the mouse), plus a fix for the **KHA OS double cursor**.
 
-## What works in 0.1
+## What works
 
 | | |
 |---|---|
@@ -16,8 +18,32 @@ and **Mouse Mode** (gamepad drives the mouse), plus a fix for the **KHA OS doubl
 | Mouse Mode | stick = mouse, buttons = click / scroll, other stick = direction, Confirm / Cancel, emergency exit |
 | KHA OS | one cursor while KHA OS is open: the Windows cursor is shown and the game stops receiving the mouse |
 
-**Not in 0.1:** motions, gestures, Papyrus mod events (`InputManager_ActionTriggered`), the settings page inside KHA OS.
+**Not in 0.2:** motions, gestures, Papyrus mod events (`InputManager_ActionTriggered`).
 Native plugins get events through `InputManagerAPI::RegisterEventCallback` instead.
+
+## KHA OS page
+
+With KHA OS installed, **Input Manager LE** appears in the KHA OS hub (category *Input*). Tabs:
+
+- **Actions**: every action with its keyboard / mouse and gamepad mapping. Click a key button and press the new key (Esc cancels,
+  Backspace clears); pick the gamepad button, the state (Ignored / Tap / Hold / Press), the number of taps, a modifier, custom times.
+  A mapping already used by another action is refused with a message. Add, rename and delete actions.
+- **Settings**: global hold / tap times and what is hidden from the game while KHA OS is open.
+- **Monitor**: shows the code of every key, mouse or gamepad button you press and every action that fires.
+- **About**: status counters.
+
+The page keeps its own Dear ImGui (MIT, `third_party/imgui`). Without KHA OS the mod works the same; only the page is missing
+(edit `Actions.ini` by hand).
+
+## On-screen key monitor (HUD)
+
+Settings tab, *On-screen key monitor*, or `Settings.ini` section `[Hud]`: shows the keys / mouse / gamepad buttons held now, the latest
+presses (fading out) and the actions that fire. It draws nothing while you press nothing. Options: `Corner` (0 top-left, 1 top-right,
+2 bottom-left, 3 bottom-right), `Scale`, `Opacity`, `FadeSeconds`, `MaxLines`, `ShowActions`.
+
+It is drawn from `KHAOS_RenderFrame`. The Settings tab shows how many times KHA OS called it with the page closed. If that stays at 0
+the monitor cannot appear; then turn on `ReportsOpenToKhaos=1` (KHA OS draws plugins that report themselves open; it may treat the HUD
+as a menu, so keep it off otherwise). The HUD never makes the game ignore the mouse or keys: only the hub and the Input Manager page do.
 
 ## Files
 
@@ -36,7 +62,7 @@ gamepad = 266 + XInput mask (A = 266+0x1000, RB = 266+0x200, LT = 266+9, RT = 26
 Action states: 0 ignored, 1 tap, 2 hold, 4 press.
 
 `Settings.ini` (`General`): `HoldDuration`, `TapWindow`, `LogEvents` (1 logs every action) and the KHA OS module:
-`UnifiedCursor` (0 turns the whole module off), `BlockMouse`, `BlockNavigationKeys` + `NavigationKeys`
+`UnifiedCursor` (0 turns the whole module off), `RestoreHiddenCursor` (hide the Windows cursor again when KHA OS closes), `BlockMouse`, `BlockNavigationKeys` + `NavigationKeys`
 (default W A S D and the arrows), `BlockConfirmKeys` + `ConfirmKeys` (default E, Space, Enter, numpad Enter),
 `BlockPadNavigation` (D-pad and left stick), `BlockPadConfirm` (A). Key lists are DirectInput scan codes.
 

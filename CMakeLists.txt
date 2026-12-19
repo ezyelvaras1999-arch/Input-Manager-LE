@@ -29,8 +29,12 @@ if(WIN32)
         add_link_options(-static -static-libgcc -static-libstdc++)
     endif()
 
-    add_library(InputManager SHARED src/ImMain.cpp src/Win32Hooks.cpp src/CursorFix.cpp src/InputGate.cpp)
-    target_link_libraries(InputManager PRIVATE imcore)
+    set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
+    add_library(InputManager SHARED src/ImMain.cpp src/Win32Hooks.cpp src/CursorFix.cpp src/InputGate.cpp src/KhaosPage.cpp
+        ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp ${IMGUI_DIR}/imgui_tables.cpp ${IMGUI_DIR}/imgui_widgets.cpp
+        ${IMGUI_DIR}/backends/imgui_impl_dx9.cpp ${IMGUI_DIR}/backends/imgui_impl_win32.cpp)
+    target_include_directories(InputManager PRIVATE ${IMGUI_DIR})
+    target_link_libraries(InputManager PRIVATE imcore gdi32 imm32 dwmapi)
     set_target_properties(InputManager PROPERTIES PREFIX "")
 
     add_library(MouseMode SHARED src/MouseModeMain.cpp src/Win32Hooks.cpp)

@@ -17,4 +17,16 @@ The KHA OS module (`src/CursorFix.cpp`) was written against a specific `KHAOS.dl
 (`TimeDateStamp 0x6AF616AE`, `SizeOfImage 0xEF000`) and disables itself on any other build.
 It does not copy or modify KHA OS. If you publish it, tell the KHA OS author.
 
-Not part of this first version: motions, gestures, Papyrus mod events, the in-game settings page.
+## KHA OS page
+
+`src/KhaosPage.cpp` implements the KHA OS plugin contract (v2: `KHAOS_Query`, `KHAOS_SetHosted`, `KHAOS_ToggleMenu`,
+`KHAOS_IsMenuOpen`, `KHAOS_RenderFrame`, `KHAOS_ProcessWndProc`) as plain exports declared in that file. The KHA OS headers
+(Deno46) are **not** included: they are only distributed with the author's permission. The structure of the bridge (own ImGui
+context and DX9 backend, one recursive lock, frame drawn then device objects handed back) follows the approach of the
+QuickLoot IE LE bridge by Mhacks79 (GPL-3.0-or-later with exceptions). The KHA OS theme is not followed yet.
+
+## Third-party code
+
+- **Dear ImGui** 1.92.x (`third_party/imgui`), MIT, Copyright (c) 2014-2026 Omar Cornut. Licence in `third_party/imgui/LICENSE.txt`.
+
+Not part of this version: motions, gestures, Papyrus mod events.

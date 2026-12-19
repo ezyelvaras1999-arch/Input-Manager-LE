@@ -123,6 +123,7 @@ void Start(const Config& cfg) {
     g_exeBase = base; g_exeSize = nt->OptionalHeader.SizeOfImage;
     if (HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr)) CloseHandle(t);
 }
+void Update(const Config& cfg) { g_cfg = cfg; }
 long BlockedEvents() { return g_blocked; }
 long PatchedSinks() { return g_nEntries; }
 }  // namespace inputgate

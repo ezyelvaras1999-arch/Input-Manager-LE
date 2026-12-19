@@ -1,7 +1,11 @@
 // "Unified cursor" module. While the KHA OS hub is open:
 //   * the Windows cursor is shown (KHAOS.dll calls SetCursor(NULL) over the game window; the null is
 //     replaced by the arrow) and the ShowCursor counter is balanced when the hub closes;
-//   * the game does not receive the mouse, so its own cursor does not move behind the hub.
+//   * when the hub closes the cursor is hidden again (the game never shows the Windows cursor itself);
+//   * the game does not see the mouse: DirectInput (Win32Hooks), window messages (this file, as the
+//     outermost window procedure, after KHA OS has had its turn) and the game's own GetCursorPos /
+//     SetCursorPos calls (frozen / ignored).
+// The state changes run on the game window's thread: the ShowCursor counter and SetCursor are per thread.
 // Needs the exact KHAOS.dll it was analysed against (checked by timestamp and image size).
 #include "CursorFix.h"
 #include "Win32Hooks.h"
@@ -10,35 +14,49 @@
 namespace cursorfix {
 namespace {
 const DWORD kTimestamp = 0x6AF616AE, kImageSize = 0xEF000, kRvaHubOpen = 0xE09B1;
+const UINT kTickMsg = WM_APP + 0x4D1;
+
 uint8_t* volatile g_khaos = nullptr;
 using IsOpenFn = bool (*)();
 IsOpenFn g_panels[64];
 volatile LONG g_panelCount = 0;
-volatile LONG g_enabled = 1;
+volatile LONG g_enabled = 1, g_restoreHidden = 1;
+bool (*g_pageProbe)() = nullptr;
+
+HWND g_hwnd = nullptr;
+WNDPROC g_prevProc = nullptr;
+bool g_unicode = false;
 
 using SetCursorFn = HCURSOR(WINAPI*)(HCURSOR);
 SetCursorFn g_origSetCursor = nullptr;
-
 HCURSOR WINAPI HookSetCursor(HCURSOR c) {
     if (!c && HubOpen()) { static HCURSOR arrow = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW); c = arrow; }
     return g_origSetCursor(c);
 }
 
-bool HookImport(uint8_t* base, const char* name, void* hook, void** original) {
-    auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
-    auto dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    for (auto d = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress); d->Name; ++d) {
-        auto names = (IMAGE_THUNK_DATA*)(base + d->OriginalFirstThunk);
-        auto slots = (IMAGE_THUNK_DATA*)(base + d->FirstThunk);
-        for (; names->u1.AddressOfData; ++names, ++slots) {
-            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
-            auto by = (IMAGE_IMPORT_BY_NAME*)(base + names->u1.AddressOfData);
-            if (strcmp((const char*)by->Name, name)) continue;
-            *original = (void*)slots->u1.Function;
-            return w32::Patch((void*)&slots->u1.Function, &hook, sizeof(void*));
-        }
+// The game reads / recentres the Windows cursor itself: hide that while KHA OS owns the mouse.
+using GetCursorPosFn = BOOL(WINAPI*)(LPPOINT);
+using SetCursorPosFn = BOOL(WINAPI*)(int, int);
+GetCursorPosFn g_origGetPos = nullptr;
+SetCursorPosFn g_origSetPos = nullptr;
+POINT g_frozen;
+bool g_frozenValid = false;
+BOOL WINAPI HookGetCursorPos(LPPOINT p) {
+    if (MouseCaptured() && p) {
+        if (!g_frozenValid) { g_origGetPos(&g_frozen); g_frozenValid = true; }
+        *p = g_frozen;
+        return TRUE;
     }
-    return false;
+    g_frozenValid = false;
+    return g_origGetPos(p);
+}
+BOOL WINAPI HookSetCursorPos(int x, int y) {
+    if (MouseCaptured()) return TRUE;
+    return g_origSetPos(x, y);
+}
+
+bool HookImport(uint8_t* base, const char* name, void* hook, void** original) {
+    return w32::IatHook((HMODULE)base, "", name, 0, hook, original);
 }
 
 void ScanPanels() {  // other KHA OS plugins export KHAOS_IsMenuOpen
@@ -46,11 +64,59 @@ void ScanPanels() {  // other KHA OS plugins export KHAOS_IsMenuOpen
     if (s == INVALID_HANDLE_VALUE) return;
     MODULEENTRY32 m = {}; m.dwSize = sizeof(m);
     LONG n = 0;
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&ScanPanels, &self);
     for (BOOL ok = Module32First(s, &m); ok && n < 64; ok = Module32Next(s, &m))
-        if ((uint8_t*)m.hModule != g_khaos)
+        if ((uint8_t*)m.hModule != g_khaos && m.hModule != self)
             if (auto fn = (IsOpenFn)GetProcAddress(m.hModule, "KHAOS_IsMenuOpen")) g_panels[n++] = fn;
     InterlockedExchange(&g_panelCount, n);
     CloseHandle(s);
+}
+
+// ------------------------------------------------------------ runs on the window thread
+bool g_wasOpen = false;
+int g_added = 0;
+void Tick() {
+    const bool open = HubOpen();
+    if (open) {
+        for (int i = 0; i < 32; ++i) {
+            CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
+            if (!GetCursorInfo(&ci) || (ci.flags & CURSOR_SHOWING)) break;
+            ShowCursor(TRUE); ++g_added;
+        }
+        CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
+        if (GetCursorInfo(&ci) && !ci.hCursor) {  // counter says visible but nobody set a shape
+            static HCURSOR arrow = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW);
+            SetCursor(arrow);
+        }
+    } else if (g_wasOpen) {
+        while (g_added > 0) { ShowCursor(FALSE); --g_added; }
+        if (g_restoreHidden) SetCursor(nullptr);
+        CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
+        GetCursorInfo(&ci);
+        w32::Log("CursorFix: hub closed, cursor restored (showing=%d, shape=%s)", (ci.flags & CURSOR_SHOWING) ? 1 : 0, ci.hCursor ? "set" : "none");
+    }
+    g_wasOpen = open;
+}
+
+LRESULT CALLBACK OurProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == kTickMsg) { Tick(); return 0; }
+    if (MouseCaptured() && ((m >= WM_MOUSEFIRST && m <= 0x020E && m != WM_MOUSEACTIVATE) || m == WM_NCMOUSEMOVE)) {
+        // KHA OS (installed after us, so it runs first) has already seen this message: the game must not.
+        return 0;
+    }
+    return g_unicode ? CallWindowProcW(g_prevProc, h, m, w, l) : CallWindowProcA(g_prevProc, h, m, w, l);
+}
+
+BOOL CALLBACK FindGameWindow(HWND h, LPARAM out) {
+    DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
+    char cls[64] = {}; GetClassNameA(h, cls, sizeof(cls));
+    if (!strcmp(cls, "ConsoleWindowClass") || !strcmp(cls, "IME")) return TRUE;
+    RECT r; GetClientRect(h, &r);
+    if (r.right < 320 || r.bottom < 200) return TRUE;
+    *(HWND*)out = h;
+    return FALSE;
 }
 
 DWORD WINAPI Worker(void*) {
@@ -67,23 +133,30 @@ DWORD WINAPI Worker(void*) {
     g_khaos = base;
     w32::Log(HookImport(base, "SetCursor", (void*)HookSetCursor, (void**)&g_origSetCursor)
                  ? "CursorFix: KHAOS SetCursor intercepted" : "CursorFix: could not intercept SetCursor");
-    // The game itself also calls SetCursor(NULL) (menus, WM_SETCURSOR): the cursor vanished for moments.
-    // The slot is already chained to the same original, so both hooks can share it.
-    SetCursorFn gameOrig = nullptr;
-    if (w32::IatHook(GetModuleHandleA(nullptr), "user32", "SetCursor", 0, (void*)HookSetCursor, (void**)&gameOrig)) {
-        if (!g_origSetCursor) g_origSetCursor = gameOrig;
-        w32::Log("CursorFix: game SetCursor intercepted");
+
+    HMODULE exe = GetModuleHandleA(nullptr);
+    w32::Log("CursorFix: game imports GetCursorPos=%d SetCursorPos=%d",
+             w32::IatHook(exe, "user32", "GetCursorPos", 0, (void*)HookGetCursorPos, (void**)&g_origGetPos) ? 1 : 0,
+             w32::IatHook(exe, "user32", "SetCursorPos", 0, (void*)HookSetCursorPos, (void**)&g_origSetPos) ? 1 : 0);
+
+    // outermost-but-one window procedure: installed now, so KHA OS (which subclasses when it opens) sits in front of it
+    HWND win = nullptr;
+    for (int i = 0; i < 600 && !win; ++i) { EnumWindows(FindGameWindow, (LPARAM)&win); if (!win) Sleep(200); }
+    if (win) {
+        g_hwnd = win;
+        g_unicode = IsWindowUnicode(win) != 0;
+        g_prevProc = (WNDPROC)(g_unicode ? SetWindowLongPtrW(win, GWLP_WNDPROC, (LONG_PTR)OurProc)
+                                         : SetWindowLongPtrA(win, GWLP_WNDPROC, (LONG_PTR)OurProc));
+        w32::Log("CursorFix: game window %p subclassed (%s)", (void*)win, g_unicode ? "unicode" : "ansi");
     } else {
-        w32::Log("CursorFix: the game does not import SetCursor by name (only the per-frame check applies)");
+        w32::Log("CursorFix: game window not found; the cursor is not restored when KHA OS closes");
     }
-    Sleep(10000);  // let the other plugins load
+    Sleep(8000);  // let the other plugins load
     ScanPanels();
+    // heartbeat: the cursor state has to be handled on the window's own thread
+    while (g_hwnd) { PostMessageA(g_hwnd, kTickMsg, 0, 0); Sleep(16); }
     return 0;
 }
-
-DWORD g_uiThread = 0;
-bool g_wasOpen = false;
-int g_added = 0;
 }  // namespace
 
 bool HubOpen() { uint8_t* k = g_khaos; return g_enabled && k && k[kRvaHubOpen]; }
@@ -91,34 +164,14 @@ bool HubOpen() { uint8_t* k = g_khaos; return g_enabled && k && k[kRvaHubOpen]; 
 bool MouseCaptured() {
     if (!g_enabled) return false;
     if (HubOpen()) return true;
+    if (g_pageProbe && g_pageProbe()) return true;
     for (LONG i = 0; i < g_panelCount; ++i) if (g_panels[i]()) return true;
     return false;
 }
 
-// The ShowCursor counter is per thread: only the game's input thread may touch it.
-void FrameTick() {
-    DWORD me = GetCurrentThreadId();
-    if (!g_uiThread) g_uiThread = me;
-    if (me != g_uiThread) return;
-    bool open = HubOpen();
-    if (open) {
-        for (int i = 0; i < 32; ++i) {
-            CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
-            if (!GetCursorInfo(&ci) || (ci.flags & CURSOR_SHOWING)) break;
-            ShowCursor(TRUE); ++g_added;
-        }
-        CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
-        if (GetCursorInfo(&ci) && !ci.hCursor) {  // visible counter but no shape: something called SetCursor(NULL)
-            static HCURSOR arrow = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW);
-            SetCursor(arrow);
-        }
-    } else if (g_wasOpen) {
-        while (g_added > 0) { ShowCursor(FALSE); --g_added; }
-    }
-    g_wasOpen = open;
-}
-
 void SetEnabled(bool on) { g_enabled = on ? 1 : 0; }
+void SetRestoreHidden(bool on) { g_restoreHidden = on ? 1 : 0; }
+void SetPageProbe(bool (*probe)()) { g_pageProbe = probe; }
 
 void Start() {
     if (HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr)) CloseHandle(t);

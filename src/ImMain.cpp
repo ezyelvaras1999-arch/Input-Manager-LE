@@ -1,13 +1,16 @@
 // Input Manager (Skyrim Legendary Edition port) - SKSE 1.7.3 plugin, x86.
 // Reads keyboard / mouse (DirectInput) and gamepad (XInput), runs the combo / tap / hold engine,
-// exposes the Input Manager API to other plugins and keeps the KHA OS cursor unified.
+// exposes the Input Manager API to other plugins, keeps the KHA OS cursor unified and hosts its
+// settings page inside KHA OS (KhaosPage.cpp).
 // Copyright (C) 2026. GPL-3.0-or-later. Derived from Input Manager (GPL-3.0).
 #include "../core/ActionStore.h"
 #include "CursorFix.h"
+#include "ImShared.h"
 #include "InputGate.h"
 #include "InputManagerAPI.h"
+#include "KhaosPage.h"
 #include "Win32Hooks.h"
-#include <atomic>
+#include <algorithm>
 #include <deque>
 #include <vector>
 
@@ -22,20 +25,127 @@ struct SKSEInterface { uint32_t skseVersion, runtimeVersion, editorVersion, isEd
 constexpr uint32_t kRuntime_1_9_32 = 0x09200000;
 
 HMODULE g_self = nullptr;
-std::string g_dir, g_actionsPath;
+std::string g_dir, g_actionsPath, g_settingsPath;
 Engine g_engine;
-CRITICAL_SECTION g_cbLock;
+CRITICAL_SECTION g_cbLock, g_cfgLock, g_lineLock, g_hudLock;
+bool g_locksReady = false;
 std::vector<IM::EventCallback> g_callbacks;
-bool g_logEvents = false;
-bool g_blockMouse = true, g_blockPadNav = true, g_blockPadConfirm = true;
+imshared::Config g_cfg;
 bool g_blockKey[256];
 volatile LONG g_nMouseBlocked = 0;
-double g_lastDiag = 0;
-double g_lastSave = 0;
+double g_lastSave = 0, g_lastDiag = 0, g_monitorUntil = 0;
+
+struct HudPress { uint32_t code; double t; };
+struct HudAct { std::string name; bool released; double t; };
+std::vector<uint32_t> g_held;
+std::deque<HudPress> g_presses;
+std::deque<HudAct> g_acts;
+volatile LONG g_hudOn = 0;
+
+void HudKey(uint32_t key, bool down) {
+    EnterCriticalSection(&g_hudLock);
+    auto it = std::find(g_held.begin(), g_held.end(), key);
+    if (down) {
+        if (it == g_held.end()) g_held.push_back(key);
+        g_presses.push_back({key, w32::Now()});
+        while (g_presses.size() > 40) g_presses.pop_front();
+    } else if (it != g_held.end()) {
+        g_held.erase(it);
+    }
+    LeaveCriticalSection(&g_hudLock);
+}
+void HudAction(const std::string& name, bool released) {
+    EnterCriticalSection(&g_hudLock);
+    g_acts.push_back({name, released, w32::Now()});
+    while (g_acts.size() > 20) g_acts.pop_front();
+    LeaveCriticalSection(&g_hudLock);
+}
+
+struct Stamped { double t; std::string s; };
+std::deque<Stamped> g_lines;
+
+void PushLine(const std::string& s) {
+    EnterCriticalSection(&g_lineLock);
+    g_lines.push_back({w32::Now(), s});
+    while (g_lines.size() > 80) g_lines.pop_front();
+    LeaveCriticalSection(&g_lineLock);
+}
+
+// ------------------------------------------------------------------ settings
+void ParseKeys(const char* list) {
+    std::string l = list;
+    size_t i = 0;
+    while (i < l.size()) {
+        size_t j = l.find(',', i);
+        if (j == std::string::npos) j = l.size();
+        try { int v = std::stoi(l.substr(i, j - i)); if (v > 0 && v < 256) g_blockKey[v] = true; } catch (...) {}
+        i = j + 1;
+    }
+}
+
+void Apply(const imshared::Config& c) {  // g_cfgLock held by the caller
+    g_cfg = c;
+    g_engine.SetDefaults(c.hold, c.tapWindow);
+    memset(g_blockKey, 0, sizeof(g_blockKey));
+    if (c.blockNavKeys) ParseKeys(c.navKeys);
+    if (c.blockConfirmKeys) ParseKeys(c.confirmKeys);
+    g_hudOn = c.hudKeyMonitor ? 1 : 0;
+    if (!c.hudKeyMonitor) { EnterCriticalSection(&g_hudLock); g_held.clear(); g_presses.clear(); g_acts.clear(); LeaveCriticalSection(&g_hudLock); }
+    cursorfix::SetEnabled(c.unifiedCursor);
+    cursorfix::SetRestoreHidden(c.restoreHiddenCursor);
+    inputgate::Config gc;
+    gc.blockKey = g_blockKey; gc.blockMouse = c.blockMouse; gc.blockPadNav = c.blockPadNav; gc.blockPadConfirm = c.blockPadConfirm;
+    gc.captured = [] { return cursorfix::MouseCaptured(); };
+    inputgate::Update(gc);
+}
+
+void SaveSettingsFile(const imshared::Config& c) {
+    Ini ini;
+    IniSection& s = ini.Get("General");
+    s.SetFloat("HoldDuration", c.hold); s.SetFloat("TapWindow", c.tapWindow);
+    s.SetInt("UnifiedCursor", c.unifiedCursor); s.SetInt("RestoreHiddenCursor", c.restoreHiddenCursor); s.SetInt("LogEvents", c.logEvents);
+    s.SetInt("BlockMouse", c.blockMouse); s.SetInt("BlockNavigationKeys", c.blockNavKeys); s.SetInt("BlockConfirmKeys", c.blockConfirmKeys);
+    s.Set("NavigationKeys", c.navKeys); s.Set("ConfirmKeys", c.confirmKeys);
+    s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
+    IniSection& h = ini.Get("Hud");
+    h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("ShowActions", c.hudShowActions); h.SetInt("ReportsOpenToKhaos", c.hudReportsOpen);
+    h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
+    h.SetFloat("FadeSeconds", c.hudFade); h.SetInt("MaxLines", c.hudMaxLines);
+    ini.Save(g_settingsPath);
+}
+
+imshared::Config LoadSettingsFile() {
+    imshared::Config c;
+    Ini ini;
+    if (!ini.Load(g_settingsPath)) { SaveSettingsFile(c); return c; }
+    IniSection& s = ini.Get("General");
+    c.hold = s.GetFloat("HoldDuration", c.hold); c.tapWindow = s.GetFloat("TapWindow", c.tapWindow);
+    c.unifiedCursor = s.GetBool("UnifiedCursor", true); c.restoreHiddenCursor = s.GetBool("RestoreHiddenCursor", true);
+    c.logEvents = s.GetBool("LogEvents", false);
+    c.blockMouse = s.GetBool("BlockMouse", true); c.blockNavKeys = s.GetBool("BlockNavigationKeys", true);
+    c.blockConfirmKeys = s.GetBool("BlockConfirmKeys", true);
+    c.blockPadNav = s.GetBool("BlockPadNavigation", true); c.blockPadConfirm = s.GetBool("BlockPadConfirm", true);
+    if (auto* v = s.Find("NavigationKeys")) snprintf(c.navKeys, sizeof(c.navKeys), "%s", v->c_str());
+    if (auto* v = s.Find("ConfirmKeys")) snprintf(c.confirmKeys, sizeof(c.confirmKeys), "%s", v->c_str());
+    IniSection& h = ini.Get("Hud");
+    c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudShowActions = h.GetBool("ShowActions", true);
+    c.hudReportsOpen = h.GetBool("ReportsOpenToKhaos", false);
+    c.hudCorner = std::min(3, std::max(0, h.GetInt("Corner", 2)));
+    c.hudScale = std::min(3.0f, std::max(0.5f, h.GetFloat("Scale", 1.0f)));
+    c.hudOpacity = std::min(1.0f, std::max(0.0f, h.GetFloat("Opacity", 0.55f)));
+    c.hudFade = std::min(15.0f, std::max(1.0f, h.GetFloat("FadeSeconds", 4.0f)));
+    c.hudMaxLines = std::min(14, std::max(1, h.GetInt("MaxLines", 6)));
+    if (!s.Find("RestoreHiddenCursor") || !ini.Find("Hud")->Find("Corner")) SaveSettingsFile(c);  // older file: add the new keys
+    return c;
+}
 
 // ------------------------------------------------------------------ events out
 void Dispatch(EventKind kind, int id, const std::string& name) {
-    if (g_logEvents) w32::Log("event %s: %s (id %d)", kind == EventKind::Triggered ? "triggered" : "released", name.c_str(), id);
+    char buf[200];
+    snprintf(buf, sizeof(buf), "%s: %s", kind == EventKind::Triggered ? "triggered" : "released", name.c_str());
+    PushLine(buf);
+    if (g_hudOn) HudAction(name, kind == EventKind::Released);
+    if (g_cfg.logEvents) w32::Log("event %s (id %d)", buf, id);
     std::vector<IM::EventCallback> cbs;
     EnterCriticalSection(&g_cbLock);
     cbs = g_callbacks;
@@ -44,8 +154,15 @@ void Dispatch(EventKind kind, int id, const std::string& name) {
 }
 
 // ------------------------------------------------------------------ input in
-void Feed(uint32_t key, bool down) { g_engine.Feed(key, down, w32::Now()); }
-void Pulse(uint32_t key) { double t = w32::Now(); g_engine.Feed(key, true, t); g_engine.Feed(key, false, t); }
+void Note(uint32_t key, bool down) {
+    double t = w32::Now();
+    if (down && t < g_monitorUntil) {
+        char b[48]; snprintf(b, sizeof(b), "input %u", key);
+        PushLine(b);
+    }
+}
+void Feed(uint32_t key, bool down) { Note(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
+void Pulse(uint32_t key) { double t = w32::Now(); Note(key, true); if (g_hudOn) { HudKey(key, true); HudKey(key, false); } g_engine.Feed(key, true, t); g_engine.Feed(key, false, t); }
 
 uint8_t g_prevKeys[256];
 uint8_t g_prevButtons[8];
@@ -85,7 +202,6 @@ void SaveIfDirty() {
 void OnFrame() {
     double t = w32::Now();
     g_engine.Tick(t);
-    cursorfix::FrameTick();
     if (t - g_lastSave > 1.0) { g_lastSave = t; SaveIfDirty(); }
     if (t - g_lastDiag > 5.0) {
         g_lastDiag = t;
@@ -98,7 +214,7 @@ void OnFrame() {
     }
 }
 bool BlockMouse() {
-    if (!g_blockMouse || !cursorfix::MouseCaptured()) return false;
+    if (!g_cfg.blockMouse || !cursorfix::MouseCaptured()) return false;
     InterlockedIncrement(&g_nMouseBlocked);
     return true;
 }
@@ -233,58 +349,44 @@ public:
 };
 Api g_api;
 
-// DirectInput scan codes: W A S D, arrows | E, Space, Enter, numpad Enter
-const char* kDefaultNav = "17,30,31,32,200,203,205,208";
-const char* kDefaultConfirm = "18,57,28,156";
-void ParseKeys(const std::string& list) {
-    size_t i = 0;
-    while (i < list.size()) {
-        size_t j = list.find(',', i);
-        if (j == std::string::npos) j = list.size();
-        try { int v = std::stoi(list.substr(i, j - i)); if (v > 0 && v < 256) g_blockKey[v] = true; } catch (...) {}
-        i = j + 1;
-    }
-}
-
-void LoadSettings() {
-    Ini ini;
-    float hold = 0.5f, win = 0.35f;
-    bool cursor = true;
-    std::string path = g_dir + "\\Settings.ini";
-    if (ini.Load(path)) {
-        IniSection& s = ini.Get("General");
-        hold = s.GetFloat("HoldDuration", hold);
-        win = s.GetFloat("TapWindow", win);
-        cursor = s.GetBool("UnifiedCursor", true);
-        g_logEvents = s.GetBool("LogEvents", false);
-        if (!s.Find("BlockMouse")) {  // settings file from an older version: add the new keys
-            s.SetInt("BlockMouse", 1); s.SetInt("BlockNavigationKeys", 1); s.SetInt("BlockConfirmKeys", 1);
-            s.Set("NavigationKeys", kDefaultNav); s.Set("ConfirmKeys", kDefaultConfirm);
-            s.SetInt("BlockPadNavigation", 1); s.SetInt("BlockPadConfirm", 1);
-            ini.Save(path);
-        }
-        g_blockMouse = s.GetBool("BlockMouse", true);
-        g_blockPadNav = s.GetBool("BlockPadNavigation", true);
-        g_blockPadConfirm = s.GetBool("BlockPadConfirm", true);
-        memset(g_blockKey, 0, sizeof(g_blockKey));
-        if (s.GetBool("BlockNavigationKeys", true)) ParseKeys(s.Find("NavigationKeys") ? *s.Find("NavigationKeys") : kDefaultNav);
-        if (s.GetBool("BlockConfirmKeys", true)) ParseKeys(s.Find("ConfirmKeys") ? *s.Find("ConfirmKeys") : kDefaultConfirm);
-    } else {
-        IniSection& s = ini.Get("General");
-        s.SetFloat("HoldDuration", hold); s.SetFloat("TapWindow", win);
-        s.SetInt("UnifiedCursor", 1); s.SetInt("LogEvents", 0);
-        s.SetInt("BlockMouse", 1); s.SetInt("BlockNavigationKeys", 1); s.SetInt("BlockConfirmKeys", 1);
-        s.Set("NavigationKeys", kDefaultNav); s.Set("ConfirmKeys", kDefaultConfirm);
-        s.SetInt("BlockPadNavigation", 1); s.SetInt("BlockPadConfirm", 1);
-        ini.Save(path);
-        ParseKeys(kDefaultNav); ParseKeys(kDefaultConfirm);
-    }
-    g_engine.SetDefaults(hold, win);
-    cursorfix::SetEnabled(cursor);
-    w32::Log("settings: hold=%.2f tapWindow=%.2f unifiedCursor=%d", hold, win, cursor ? 1 : 0);
-}
-
 }  // namespace
+
+// ------------------------------------------------------------------ shared with the page
+namespace imshared {
+imcore::Engine& GetEngine() { return g_engine; }
+Config GetConfig() {
+    EnterCriticalSection(&g_cfgLock);
+    Config c = g_cfg;
+    LeaveCriticalSection(&g_cfgLock);
+    return c;
+}
+void SetConfig(const Config& c) {
+    EnterCriticalSection(&g_cfgLock);
+    Apply(c);
+    SaveSettingsFile(c);
+    LeaveCriticalSection(&g_cfgLock);
+}
+std::vector<Line> RecentLines() {
+    std::vector<Line> out;
+    double now = w32::Now();
+    EnterCriticalSection(&g_lineLock);
+    for (auto& l : g_lines) out.push_back({now - l.t, l.s});
+    LeaveCriticalSection(&g_lineLock);
+    return out;
+}
+HudSnapshot GetHudSnapshot(float keep) {
+    HudSnapshot o;
+    double now = w32::Now();
+    EnterCriticalSection(&g_hudLock);
+    o.held = g_held;
+    for (auto& p : g_presses) if (now - p.t <= keep) o.presses.push_back({p.code, (float)(now - p.t)});
+    for (auto& a : g_acts) if (now - a.t <= keep) o.actions.push_back({a.name, a.released, (float)(now - a.t)});
+    LeaveCriticalSection(&g_hudLock);
+    return o;
+}
+void MonitorTouch() { g_monitorUntil = w32::Now() + 1.5; }
+void NoteExternal(const std::string& text) { PushLine(text); }
+}  // namespace imshared
 
 extern "C" {
 
@@ -295,13 +397,24 @@ __declspec(dllexport) bool SKSEPlugin_Query(const SKSEInterface* skse, PluginInf
 
 __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     InitializeCriticalSection(&g_cbLock);
+    InitializeCriticalSection(&g_cfgLock);
+    InitializeCriticalSection(&g_lineLock);
+    InitializeCriticalSection(&g_hudLock);
+    g_locksReady = true;
     g_dir = w32::ModuleDir(g_self) + "\\InputManager";
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.1.2 ---");
-    LoadSettings();
+    w32::Log("--- Input Manager LE 0.3.0 ---");
+    g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
+    {
+        imshared::Config c = LoadSettingsFile();
+        EnterCriticalSection(&g_cfgLock);
+        Apply(c);
+        LeaveCriticalSection(&g_cfgLock);
+        w32::Log("settings: hold=%.2f tapWindow=%.2f unifiedCursor=%d", c.hold, c.tapWindow, c.unifiedCursor ? 1 : 0);
+    }
     if (LoadActions(g_engine, g_actionsPath)) w32::Log("%d action(s) loaded", (int)g_engine.ActionCount());
     g_engine.SetSink(Dispatch);
 
@@ -310,9 +423,10 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     cb.blockMouse = BlockMouse; cb.onFrame = OnFrame;
     w32::InstallDirectInputHooks(cb);
     if (HANDLE t = CreateThread(nullptr, 0, XInputInstaller, nullptr, 0, nullptr)) CloseHandle(t);
+    khaospage::Init();
     cursorfix::Start();
     inputgate::Config gc;
-    gc.blockKey = g_blockKey; gc.blockMouse = g_blockMouse; gc.blockPadNav = g_blockPadNav; gc.blockPadConfirm = g_blockPadConfirm;
+    gc.blockKey = g_blockKey; gc.blockMouse = g_cfg.blockMouse; gc.blockPadNav = g_cfg.blockPadNav; gc.blockPadConfirm = g_cfg.blockPadConfirm;
     gc.captured = [] { return cursorfix::MouseCaptured(); };
     inputgate::Start(gc);
     return true;
