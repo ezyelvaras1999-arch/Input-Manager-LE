@@ -47,14 +47,16 @@ as a menu, so keep it off otherwise). The HUD never makes the game ignore the mo
 
 ## Files
 
+The mod folder is `InputManagerLE/SKSE/Plugins/...` (install it as a normal mod, or copy `SKSE` into the game's `Data` folder):
+
 ```
-Data/SKSE/Plugins/InputManager.dll
-Data/SKSE/Plugins/MouseMode.dll
-Data/SKSE/Plugins/InputManager/Settings.ini   (created on first run)
-Data/SKSE/Plugins/InputManager/Actions.ini    (the actions and their keys)
-Data/SKSE/Plugins/InputManager/InputManager.log
-Data/SKSE/Plugins/MouseMode/Settings.ini
-Data/SKSE/Plugins/MouseMode/MouseMode.log
+SKSE/Plugins/InputManager.dll
+SKSE/Plugins/MouseMode.dll
+SKSE/Plugins/InputManager/Settings.ini   (created on first run)
+SKSE/Plugins/InputManager/Actions.ini    (the actions and their keys)
+SKSE/Plugins/InputManager/InputManager.log
+SKSE/Plugins/MouseMode/Settings.ini
+SKSE/Plugins/MouseMode/MouseMode.log
 ```
 
 Key codes (same as the original): keyboard = DirectInput scan code (0-255), mouse = 256 + button (wheel up 264, down 265),

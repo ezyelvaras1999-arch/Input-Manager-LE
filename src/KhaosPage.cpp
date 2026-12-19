@@ -7,6 +7,9 @@
 // Threads: KHA OS calls the window procedure and the frame from different threads, and SetCapture can
 // re-enter, so every use of the context is under one recursive lock.
 // Copyright (C) 2026. GPL-3.0-or-later.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "CursorFix.h"
 #include "ImShared.h"
 #include "InputGate.h"

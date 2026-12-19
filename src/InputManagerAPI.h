@@ -2,6 +2,9 @@
 // InputManagerAPI.h (V1 frozen, V2 adds the update result), without any SKSE/CommonLib type.
 // Both DLLs must be built with the same compiler (C++ vtables), which the repository does.
 #pragma once
+#ifndef NOMINMAX
+#define NOMINMAX  // windows.h min/max macros break std::min / std::max under MSVC
+#endif
 #include <cstddef>
 #include <cstdint>
 #include <windows.h>

@@ -11,6 +11,9 @@ if(MSVC)
     add_compile_options(/W3 /utf-8)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 endif()
+if(WIN32)
+    add_compile_definitions(NOMINMAX)
+endif()
 
 # Core + tests build everywhere (Linux CI runs them). The plugins are Windows x86 only.
 add_library(imcore STATIC core/ImCore.cpp)
@@ -45,6 +48,6 @@ if(WIN32)
         target_link_libraries(${t} PRIVATE user32 kernel32)
     endforeach()
 
-    # Data/SKSE/Plugins layout, ready to zip
-    install(TARGETS InputManager MouseMode RUNTIME DESTINATION Data/SKSE/Plugins LIBRARY DESTINATION Data/SKSE/Plugins)
+    # Mod layout (what Mod Organizer / a manual install expects inside the mod folder): SKSE/Plugins/*.dll
+    install(TARGETS InputManager MouseMode RUNTIME DESTINATION SKSE/Plugins LIBRARY DESTINATION SKSE/Plugins)
 endif()

@@ -1,6 +1,9 @@
 // Small Win32 hooking helpers shared by the two plugins: logging, XInput, DirectInput.
 // No SKSE SDK needed: a LE (x86) SKSE plugin only has to export SKSEPlugin_Query / SKSEPlugin_Load.
 #pragma once
+#ifndef NOMINMAX
+#define NOMINMAX  // windows.h min/max macros break std::min / std::max under MSVC
+#endif
 #define WIN32_LEAN_AND_MEAN
 #ifndef DIRECTINPUT_VERSION
 #define DIRECTINPUT_VERSION 0x0800
