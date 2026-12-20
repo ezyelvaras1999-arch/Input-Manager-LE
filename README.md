@@ -1,6 +1,8 @@
 # Input Manager LE (+ Mouse Mode)
 
-**0.3:** on-screen key monitor (HUD). **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
+**Como usar (português): [docs/COMO-USAR.md](docs/COMO-USAR.md).**
+
+**0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
 
 Skyrim **Legendary Edition** (1.9.32.0.8) · SKSE 1.7.3 · 32-bit.
 
@@ -55,9 +57,8 @@ mouse buttons are 256 = left, 257 = right, 258 = middle, gamepad buttons are 266
 picked from the code) and `width` is in key widths (1 = a normal key). An empty row is skipped. The default layout is F1, TAB Q W E,
 A S D, CTRL C V.
 
-It is drawn from `KHAOS_RenderFrame`. The Settings tab shows how many times KHA OS called it with the page closed. If that stays at 0
-the monitor cannot appear; then turn on `ReportsOpenToKhaos=1` (KHA OS draws plugins that report themselves open; it may treat the HUD
-as a menu, so keep it off otherwise). The HUD never makes the game ignore the mouse or keys: only the hub and the Input Manager page do.
+It is drawn from a hook on the game's Direct3D 9 device (`EndScene`), with its own Dear ImGui context. It does not use KHA OS,
+never reports a menu as open and never blocks the game. (`ReportsOpenToKhaos` from older versions is gone.)
 
 ## Files
 

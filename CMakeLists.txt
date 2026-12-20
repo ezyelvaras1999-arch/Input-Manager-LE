@@ -33,7 +33,7 @@ if(WIN32)
     endif()
 
     set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
-    add_library(InputManager SHARED src/ImMain.cpp src/Win32Hooks.cpp src/CursorFix.cpp src/InputGate.cpp src/KhaosPage.cpp src/HudView.cpp
+    add_library(InputManager SHARED src/ImMain.cpp src/Win32Hooks.cpp src/CursorFix.cpp src/InputGate.cpp src/KhaosPage.cpp src/HudView.cpp src/D3DHud.cpp
         ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp ${IMGUI_DIR}/imgui_tables.cpp ${IMGUI_DIR}/imgui_widgets.cpp
         ${IMGUI_DIR}/backends/imgui_impl_dx9.cpp ${IMGUI_DIR}/backends/imgui_impl_win32.cpp)
     target_include_directories(InputManager PRIVATE ${IMGUI_DIR})

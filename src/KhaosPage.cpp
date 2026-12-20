@@ -42,9 +42,7 @@ struct KHAOS_PluginInfo {
 };
 constexpr unsigned kApiVersion = 2, kApiVersionMin = 1;
 
-volatile LONG s_hosted = 0, s_open = 0, s_hudVisible = 0;
-volatile LONG s_renderCallsClosed = 0, s_renderCallsOpen = 0;  // does KHA OS call RenderFrame with the page closed?
-bool s_hudWanted = false, s_hudReports = false;  // mirrors of the settings, readable from any thread
+volatile LONG s_hosted = 0, s_open = 0;
 CRITICAL_SECTION s_lock;
 bool s_lockReady = false;
 ImGuiContext* s_context = nullptr;
@@ -307,15 +305,12 @@ void PageSettings() {
         if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
     }
     if (ImGui::Button("Reset key layout")) { for (int i = 0; i < imshared::Config::kHudRows; ++i) s_cfg.ResetRow(i); changed = true; }
-    changed |= ImGui::Checkbox("Tell KHA OS a menu is open while the monitor shows (only if it never appears otherwise)", &s_cfg.hudReportsOpen);
-    ImGui::TextDisabled("KHA OS may only draw plugins that say they are open; that can make it treat the HUD as a menu. Leave off unless needed.");
-    ImGui::TextDisabled("RenderFrame calls with the page closed: %ld  |  with the page open: %ld",
-                        (long)s_renderCallsClosed, (long)s_renderCallsOpen);
+    ImGui::TextDisabled("The monitor draws itself in the game; it does not depend on KHA OS and never blocks the game.");
 
     Section("Diagnostics");
     changed |= ImGui::Checkbox("Write every action event to InputManager.log", &s_cfg.logEvents);
 
-    if (changed) { imshared::SetConfig(s_cfg); s_hudWanted = s_cfg.hudKeyMonitor; s_hudReports = s_cfg.hudReportsOpen; }
+    if (changed) imshared::SetConfig(s_cfg);
 }
 
 void PageMonitor() {
@@ -389,13 +384,6 @@ bool EnsureBackends(void* hwnd, void* device) {
     return true;
 }
 
-// ---- on-screen key monitor ----
-void DrawHud(float w, float h) {
-    const imshared::Config cfg = imshared::GetConfig();
-    if (!cfg.hudKeyMonitor) return;
-    hudview::Draw(cfg, imshared::GetHudSnapshot(1.0f), w, h);
-}
-
 void FrameBody(void* hwnd, void* device, int w, int h) {
     if (!EnsureContext() || !EnsureBackends(hwnd, device)) { s_failed = true; return; }
     ImGui::SetCurrentContext(s_context);
@@ -405,11 +393,9 @@ void FrameBody(void* hwnd, void* device, int w, int h) {
     ImGui::NewFrame();
     if (s_messageAge < 1e6f) s_messageAge += ImGui::GetIO().DeltaTime;
     bool open = true;
-    if (s_open) {
-        DrawWindow(&open);
-        if (!open) { InterlockedExchange(&s_open, 0); s_capture = kNone; }
-    }
-    DrawHud(ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y);
+    DrawWindow(&open);
+    if (!open) { InterlockedExchange(&s_open, 0); s_capture = kNone; }
+
     ImGui::EndFrame();
     ImGui::Render();
     ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
@@ -460,12 +446,12 @@ bool Capture(unsigned message, std::uintptr_t wParam, std::intptr_t lParam) {
 
 namespace khaospage {
 bool PageOpen() { return s_open != 0; }
-void RefreshHudFlags() { auto c = imshared::GetConfig(); s_hudWanted = c.hudKeyMonitor; s_hudReports = c.hudReportsOpen; }
 void Init() {
     if (!s_lockReady) { InitializeCriticalSection(&s_lock); s_lockReady = true; }
-    RefreshHudFlags();
     cursorfix::SetPageProbe(PageOpen);
 }
+void Lock() { if (s_lockReady) EnterCriticalSection(&s_lock); }
+void Unlock() { if (s_lockReady) LeaveCriticalSection(&s_lock); }
 }
 
 // ---------------------------------------------------------------------- exports
@@ -506,12 +492,10 @@ __declspec(dllexport) void KHAOS_ToggleMenu() {
     if (!s_open) s_capture = kNone;
 }
 
-__declspec(dllexport) bool KHAOS_IsMenuOpen() { return s_open != 0 || (s_hudWanted && s_hudReports); }
+__declspec(dllexport) bool KHAOS_IsMenuOpen() { return s_open != 0; }
 
 __declspec(dllexport) void KHAOS_RenderFrame(void* hwnd, void* device, int width, int height) {
-    if (!s_hosted || !s_lockReady) return;
-    if (s_open) InterlockedIncrement(&s_renderCallsOpen); else InterlockedIncrement(&s_renderCallsClosed);
-    if (!s_open && !s_hudWanted) return;
+    if (!s_hosted || !s_open || !s_lockReady) return;
     EnterCriticalSection(&s_lock);
     RenderFrame(hwnd, device, width, height);
     LeaveCriticalSection(&s_lock);

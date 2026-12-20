@@ -8,6 +8,7 @@
 #include "ImShared.h"
 #include "InputGate.h"
 #include "InputManagerAPI.h"
+#include "D3DHud.h"
 #include "KhaosPage.h"
 #include "Win32Hooks.h"
 #include <algorithm>
@@ -109,8 +110,7 @@ void SaveSettingsFile(const imshared::Config& c) {
     s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
     IniSection& h = ini.Get("Hud");
     h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("AlwaysVisible", c.hudAlways); h.SetInt("ShowMouse", c.hudShowMouse);
-    h.SetInt("ReportsOpenToKhaos", c.hudReportsOpen);
-    h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
+        h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
     for (int i = 0; i < imshared::Config::kHudRows; ++i) h.Set("Row" + std::to_string(i + 1), c.hudRows[i]);
     ini.Save(g_settingsPath);
 }
@@ -130,7 +130,7 @@ imshared::Config LoadSettingsFile() {
     if (auto* v = s.Find("ConfirmKeys")) snprintf(c.confirmKeys, sizeof(c.confirmKeys), "%s", v->c_str());
     IniSection& h = ini.Get("Hud");
     c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudAlways = h.GetBool("AlwaysVisible", true);
-    c.hudShowMouse = h.GetBool("ShowMouse", true); c.hudReportsOpen = h.GetBool("ReportsOpenToKhaos", false);
+    c.hudShowMouse = h.GetBool("ShowMouse", true);
     c.hudCorner = std::min(3, std::max(0, h.GetInt("Corner", 2)));
     c.hudScale = std::min(3.0f, std::max(0.5f, h.GetFloat("Scale", 1.0f)));
     c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
@@ -385,6 +385,7 @@ HudSnapshot GetHudSnapshot(float keep) {
     return o;
 }
 void MonitorTouch() { g_monitorUntil = w32::Now() + 1.5; }
+bool HudEnabled() { return g_hudOn != 0; }
 void NoteExternal(const std::string& text) { PushLine(text); }
 }  // namespace imshared
 
@@ -405,7 +406,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.4.0 ---");
+    w32::Log("--- Input Manager LE 0.5.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {
@@ -424,6 +425,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     w32::InstallDirectInputHooks(cb);
     if (HANDLE t = CreateThread(nullptr, 0, XInputInstaller, nullptr, 0, nullptr)) CloseHandle(t);
     khaospage::Init();
+    d3dhud::Start();
     cursorfix::Start();
     inputgate::Config gc;
     gc.blockKey = g_blockKey; gc.blockMouse = g_cfg.blockMouse; gc.blockPadNav = g_cfg.blockPadNav; gc.blockPadConfirm = g_cfg.blockPadConfirm;

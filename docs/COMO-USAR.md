@@ -1,0 +1,177 @@
+# Input Manager LE: como usar
+
+Para Skyrim Legendary Edition (1.9.32), SKSE 1.7.3.
+
+## 1. O que é, em poucas linhas
+
+O **Input Manager** não faz nada de visível por si só. É uma **camada de entradas partilhada**: define **ações** com nome
+(por exemplo "Mouse Mode" ou "Esquiva"), diz **que tecla ou botão** as dispara, e **avisa os mods** que estão à escuta dessa ação.
+
+Pensa assim: os mods dizem "quero uma ação chamada X"; **tu escolhes a tecla** numa página única; o Input Manager avisa o mod
+quando a carregas. Assim as teclas de todos os mods ficam num só sítio e deixam de chocar umas com as outras.
+
+O pacote traz quatro coisas:
+
+| Peça | Para que serve | Precisas de gamepad? |
+|---|---|---|
+| **Página no KHA OS** | Criar ações e escolher as teclas | Não |
+| **Mouse Mode** | Usar o comando como rato | Sim |
+| **Monitor de teclas no ecrã** | Mostra o teclado e o rato no ecrã | Não |
+| **Rato único e bloqueio no KHA OS** | Um só cursor, e o jogo não reage ao KHA OS | Não |
+
+**Importante:** uma ação sozinha não faz nada no jogo. Só tem efeito quando **outro mod** (um plugin nativo que use a API do Input Manager)
+a escuta. Para ver uma ação a disparar, usa a aba **Monitor** (passo 4).
+
+## 2. Instalar
+
+Instala `InputManagerLE` como um mod normal (a pasta tem `SKSE/Plugins/...`). Precisas do **KHA OS** para ter a página.
+Sem o KHA OS o resto funciona, mas as ações têm de ser editadas à mão em `Actions.ini`.
+
+## 3. Abrir a página
+
+Abre o hub do KHA OS (a tecla que o abre nas tuas definições do KHA OS) e escolhe **Input Manager LE**. Tem quatro abas:
+
+- **Actions**: as ações e as suas teclas.
+- **Settings**: tempos, bloqueios e monitor de teclas.
+- **Monitor**: mostra o código de cada tecla que carregas e as ações que disparam.
+- **About**: contadores de estado.
+
+Tudo o que mudas na página fica gravado logo.
+
+## 4. Teste rápido de 2 minutos
+
+1. Em **Actions**, escreve um nome (por exemplo `Teste`) e carrega em **Add action**.
+2. À direita, em **Keyboard and mouse**, carrega no botão **Key** (diz *none*) e depois numa tecla, por exemplo **G**.
+   O estado passa a **Press**.
+3. Abre a aba **Monitor** e carrega na tecla **G** com o jogo em foco: aparece `triggered: Teste` quando carregas e
+   `released: Teste` quando largas.
+
+Se isto funciona, o Input Manager está a ver as tuas teclas e os mods podem usá-las.
+
+## 5. Os estados de uma ação
+
+Cada tecla (ou botão) de uma ação tem um **estado**:
+
+| Estado | Dispara quando... |
+|---|---|
+| **Press** | carregas na tecla (e avisa também quando largas) |
+| **Hold** | manténs a tecla carregada durante o tempo de *hold* (0,5 s por defeito) |
+| **Tap** | carregas e largas depressa. Com *taps* = 2 é duplo toque, 3 é triplo... |
+| **Ignored** | a tecla não conta |
+
+**Modificador:** além da tecla principal podes pedir um modificador, por exemplo `Shift + G`.
+O modificador tem de estar carregado (em **Press**) ou carregado há tempo suficiente (em **Hold**) quando carregas na principal.
+
+**Toque simples e duplo na mesma tecla:** se tens duas ações na mesma tecla, uma com 1 toque e outra com 2, a de 1 toque espera um instante
+(a *tap window*) para ter a certeza de que não vem o segundo toque.
+
+**Tempos:** em **Settings** mudas o tempo de *hold* e a janela de *tap* para todas as ações. Numa ação em particular marca
+**Custom timings** para lhe dar tempos próprios.
+
+**Conflitos:** a mesma combinação não pode estar em duas ações. A página recusa e diz qual é a outra.
+
+**Teclado e gamepad são independentes:** a mesma ação pode ter uma tecla no teclado e um botão no comando.
+
+**Apagar:** o botão *Delete this action* só funciona se no máximo um mod escutar a ação.
+
+## 6. Mouse Mode (precisa de comando)
+
+Usa o comando como rato, por exemplo nos menus do jogo.
+
+- **Ligar / desligar:** mantém **RB** carregado meio segundo. Ouves um aviso sonoro, diferente ao ligar e ao desligar.
+- **Stick direito:** move o rato. **Stick esquerdo:** continua a ser o do jogo.
+- **LT** = clique esquerdo, **RT** = clique direito, **clique no stick direito** = clique do meio.
+- **Cima / baixo do D-pad:** scroll.
+- **A** = confirmar, **B** = cancelar.
+- **Back** sai sempre do modo.
+
+A tecla que liga o modo é a ação **Mouse Mode** na página: muda-a lá como qualquer outra.
+Os restantes botões mudam-se em `SKSE/Plugins/MouseMode/Settings.ini`: cada botão é um número, que é **266 + o valor do botão do XInput**:
+
+| Botão | Código | Botão | Código |
+|---|---|---|---|
+| D-pad cima | 267 | A | 4362 |
+| D-pad baixo | 268 | B | 8458 |
+| D-pad esquerda | 270 | X | 16650 |
+| D-pad direita | 274 | Y | 33034 |
+| Start | 282 | LB | 522 |
+| Back | 298 | RB | 778 |
+| Clique stick esq. | 330 | **LT** | 275 |
+| Clique stick dir. | 394 | **RT** | 276 |
+
+Também há `MouseSpeed` (velocidade), `Deadzone`, `MouseJoystick` e `DirectionJoystick` (0 = esquerdo, 1 = direito) e `FeedbackBeep` (0 = sem som).
+
+Limite atual: **A e B enviam confirmar / cancelar sempre** enquanto o modo está ligado, e não só dentro de menus.
+
+## 7. Monitor de teclas no ecrã
+
+Em **Settings**, secção do monitor, liga **Show the keyboard / mouse monitor while playing**. Desenha um teclado e um rato no canto do ecrã,
+e as teclas acendem quando as carregas. Não depende do KHA OS nem bloqueia o jogo.
+
+- Canto, tamanho e opacidade: nos controlos da mesma secção.
+- **Sempre visível:** desmarca para só aparecer enquanto carregas em algo.
+- **Que teclas mostrar:** são seis linhas de texto. Cada tecla é `código:nome:largura`, e o número antes do `;` desloca a linha:
+
+  ```
+  Row2=0;15:TAB:1.4,16:Q,17:W,18:E
+  ```
+
+  O **código** de qualquer tecla aparece na aba **Monitor** quando a carregas. O nome e a largura são opcionais.
+  O rato é `256` (esquerdo), `257` (direito), `258` (meio), `259` e `260` (laterais).
+- **Reset key layout** volta à disposição por defeito.
+
+## 8. Cursor único e bloqueio no KHA OS
+
+Com o KHA OS aberto:
+
+- aparece **um só cursor** (o do Windows) e, ao fechar, ele volta a esconder-se;
+- o jogo **deixa de receber** o rato, as teclas de navegação (W A S D e setas), as de confirmar (E, Espaço, Enter) e, no comando,
+  D-pad, stick esquerdo e A. O KHA OS continua a receber tudo.
+
+Cada bloqueio liga-se ou desliga-se em **Settings**. As teclas bloqueadas são listas de códigos que podes editar.
+Se algo correr mal, desliga **One cursor** para desligar tudo isto.
+
+## 9. Onde ficam os ficheiros
+
+```
+SKSE/Plugins/InputManager/Actions.ini      as ações e as suas teclas
+SKSE/Plugins/InputManager/Settings.ini     tempos, bloqueios e monitor
+SKSE/Plugins/InputManager/InputManager.log registo (envia-o se houver problemas)
+SKSE/Plugins/MouseMode/Settings.ini        botões do Mouse Mode
+SKSE/Plugins/MouseMode/MouseMode.log
+```
+
+## 10. Para quem faz mods (plugins nativos)
+
+Um plugin SKSE em C++ usa o Input Manager assim (cabeçalho `src/InputManagerAPI.h`, sem dependências):
+
+```cpp
+#include "InputManagerAPI.h"
+namespace IM = InputManagerAPI;
+
+void OnAction(int kind, int id, const char* name) {   // kind 0 = disparou, 1 = largou
+    if (id == g_myAction && kind == 0) { /* faz algo */ }
+}
+
+// depois de o Input Manager estar carregado:
+if (IM::RequestAPIDirectV2()) {
+    g_myAction = IM::_API->CreateInput(0, "A Minha Acao");           // 0 = ação
+    IM::_API->UpdateListener(0, g_myAction, "O Meu Mod", "Para que serve", true);
+    IM::RegisterEventCallback(OnAction);
+}
+```
+
+O jogador escolhe a tecla na página; o teu plugin só recebe o evento.
+
+## 11. O que ainda não existe
+
+- **Eventos Papyrus** (`InputManager_ActionTriggered`): mods em script não recebem as ações. Os mods da versão SE que dependem
+  disso não funcionam na LE sem esse passo.
+- **Gestos e motions** (combinações de movimento do stick ou sequências de teclas).
+- Página própria do Mouse Mode no KHA OS.
+
+## 12. Se algo correr mal
+
+1. Fecha o jogo e abre `InputManager.log` (e `MouseMode.log`).
+2. Procura linhas com `ERROR` ou `could not`.
+3. Envia o log, as `.ini` e uma descrição do que fizeste.

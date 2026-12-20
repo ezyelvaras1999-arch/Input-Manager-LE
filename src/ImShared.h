@@ -11,7 +11,7 @@ struct Config {
     bool unifiedCursor = true, restoreHiddenCursor = true, logEvents = false;
     bool blockMouse = true, blockNavKeys = true, blockConfirmKeys = true, blockPadNav = true, blockPadConfirm = true;
     // on-screen key monitor (HUD)
-    bool hudKeyMonitor = false, hudReportsOpen = false;
+    bool hudKeyMonitor = false;
     bool hudAlways = true;             // keep the keyboard drawn while idle (false: only while something is pressed)
     bool hudShowMouse = true;
     int hudCorner = 2;                 // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
@@ -44,6 +44,7 @@ struct HudSnapshot {
     std::vector<ActionEv> actions;  // newest last
 };
 HudSnapshot GetHudSnapshot(float keepSeconds);
+bool HudEnabled();
 void MonitorTouch();                            // the page calls it while the Monitor tab is visible
 void NoteExternal(const std::string& text);
 
