@@ -108,9 +108,10 @@ void SaveSettingsFile(const imshared::Config& c) {
     s.Set("NavigationKeys", c.navKeys); s.Set("ConfirmKeys", c.confirmKeys);
     s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
     IniSection& h = ini.Get("Hud");
-    h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("ShowActions", c.hudShowActions); h.SetInt("ReportsOpenToKhaos", c.hudReportsOpen);
+    h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("AlwaysVisible", c.hudAlways); h.SetInt("ShowMouse", c.hudShowMouse);
+    h.SetInt("ReportsOpenToKhaos", c.hudReportsOpen);
     h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
-    h.SetFloat("FadeSeconds", c.hudFade); h.SetInt("MaxLines", c.hudMaxLines);
+    for (int i = 0; i < imshared::Config::kHudRows; ++i) h.Set("Row" + std::to_string(i + 1), c.hudRows[i]);
     ini.Save(g_settingsPath);
 }
 
@@ -128,14 +129,14 @@ imshared::Config LoadSettingsFile() {
     if (auto* v = s.Find("NavigationKeys")) snprintf(c.navKeys, sizeof(c.navKeys), "%s", v->c_str());
     if (auto* v = s.Find("ConfirmKeys")) snprintf(c.confirmKeys, sizeof(c.confirmKeys), "%s", v->c_str());
     IniSection& h = ini.Get("Hud");
-    c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudShowActions = h.GetBool("ShowActions", true);
-    c.hudReportsOpen = h.GetBool("ReportsOpenToKhaos", false);
+    c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudAlways = h.GetBool("AlwaysVisible", true);
+    c.hudShowMouse = h.GetBool("ShowMouse", true); c.hudReportsOpen = h.GetBool("ReportsOpenToKhaos", false);
     c.hudCorner = std::min(3, std::max(0, h.GetInt("Corner", 2)));
     c.hudScale = std::min(3.0f, std::max(0.5f, h.GetFloat("Scale", 1.0f)));
-    c.hudOpacity = std::min(1.0f, std::max(0.0f, h.GetFloat("Opacity", 0.55f)));
-    c.hudFade = std::min(15.0f, std::max(1.0f, h.GetFloat("FadeSeconds", 4.0f)));
-    c.hudMaxLines = std::min(14, std::max(1, h.GetInt("MaxLines", 6)));
-    if (!s.Find("RestoreHiddenCursor") || !ini.Find("Hud")->Find("Corner")) SaveSettingsFile(c);  // older file: add the new keys
+    c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
+    for (int i = 0; i < imshared::Config::kHudRows; ++i)
+        if (auto* v = h.Find("Row" + std::to_string(i + 1))) snprintf(c.hudRows[i], sizeof(c.hudRows[i]), "%s", v->c_str());
+    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1")) SaveSettingsFile(c);  // older file: add the new keys
     return c;
 }
 
@@ -144,7 +145,6 @@ void Dispatch(EventKind kind, int id, const std::string& name) {
     char buf[200];
     snprintf(buf, sizeof(buf), "%s: %s", kind == EventKind::Triggered ? "triggered" : "released", name.c_str());
     PushLine(buf);
-    if (g_hudOn) HudAction(name, kind == EventKind::Released);
     if (g_cfg.logEvents) w32::Log("event %s (id %d)", buf, id);
     std::vector<IM::EventCallback> cbs;
     EnterCriticalSection(&g_cbLock);
@@ -405,7 +405,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.3.0 ---");
+    w32::Log("--- Input Manager LE 0.4.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {

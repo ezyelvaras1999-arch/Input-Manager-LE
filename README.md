@@ -37,9 +37,23 @@ The page keeps its own Dear ImGui (MIT, `third_party/imgui`). Without KHA OS the
 
 ## On-screen key monitor (HUD)
 
-Settings tab, *On-screen key monitor*, or `Settings.ini` section `[Hud]`: shows the keys / mouse / gamepad buttons held now, the latest
-presses (fading out) and the actions that fire. It draws nothing while you press nothing. Options: `Corner` (0 top-left, 1 top-right,
-2 bottom-left, 3 bottom-right), `Scale`, `Opacity`, `FadeSeconds`, `MaxLines`, `ShowActions`.
+A keyboard and mouse drawn on the screen: slanted key caps that light up while the key is held, a mouse with left / right / middle
+button, wheel arrows (scroll up / down) and the two side buttons. Turn it on in the Settings tab (*On-screen key monitor*).
+
+Options (Settings tab, or `Settings.ini` section `[Hud]`): `KeyMonitor`, `AlwaysVisible` (0: only while something is pressed),
+`ShowMouse`, `Corner` (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right), `Scale`, `Opacity`.
+
+**Choose your own keys.** `Row1` ... `Row6` describe the key rows, one text line each:
+
+```
+offset;code[:label[:width]],code[:label[:width]],...
+Row2=0;15:TAB:1.4,16:Q,17:W,18:E
+```
+
+`offset` shifts the row to the right (in key widths), `code` is the scan code (the Monitor tab shows the code of any key you press;
+mouse buttons are 256 = left, 257 = right, 258 = middle, gamepad buttons are 266 + the XInput value), `label` is optional (a name is
+picked from the code) and `width` is in key widths (1 = a normal key). An empty row is skipped. The default layout is F1, TAB Q W E,
+A S D, CTRL C V.
 
 It is drawn from `KHAOS_RenderFrame`. The Settings tab shows how many times KHA OS called it with the page closed. If that stays at 0
 the monitor cannot appear; then turn on `ReportsOpenToKhaos=1` (KHA OS draws plugins that report themselves open; it may treat the HUD

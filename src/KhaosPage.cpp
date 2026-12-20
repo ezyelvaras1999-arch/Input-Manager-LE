@@ -12,6 +12,7 @@
 #endif
 #include "CursorFix.h"
 #include "ImShared.h"
+#include "HudView.h"
 #include "InputGate.h"
 #include "KhaosPage.h"
 #include "imgui.h"
@@ -287,20 +288,25 @@ void PageSettings() {
     ImGui::TextDisabled("Comma separated DirectInput scan codes, for example W = 17, Space = 57. The Monitor tab shows the code of a key.");
 
     Section("On-screen key monitor (HUD)");
-    changed |= ImGui::Checkbox("Show the key monitor while playing", &s_cfg.hudKeyMonitor);
-    ImGui::TextDisabled("Shows the keys, mouse and gamepad buttons held now and the latest presses (and actions, below).");
-    changed |= ImGui::Checkbox("Include the actions that fire", &s_cfg.hudShowActions);
+    changed |= ImGui::Checkbox("Show the keyboard / mouse monitor while playing", &s_cfg.hudKeyMonitor);
+    changed |= ImGui::Checkbox("Always visible (off: only while something is pressed)", &s_cfg.hudAlways);
+    changed |= ImGui::Checkbox("Draw the mouse", &s_cfg.hudShowMouse);
     const char* corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
     ImGui::SetNextItemWidth(160);
     if (ImGui::Combo("Corner", &s_cfg.hudCorner, corners, 4)) changed = true;
     ImGui::SliderFloat("Size", &s_cfg.hudScale, 0.5f, 3.0f, "%.2f", ImGuiSliderFlags_NoInput);
     if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
-    ImGui::SliderFloat("Opacity", &s_cfg.hudOpacity, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_NoInput);
+    ImGui::SliderFloat("Opacity", &s_cfg.hudOpacity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_NoInput);
     if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
-    ImGui::SliderFloat("Fade after", &s_cfg.hudFade, 1.0f, 15.0f, "%.1f s", ImGuiSliderFlags_NoInput);
-    if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
-    ImGui::SliderInt("Lines", &s_cfg.hudMaxLines, 1, 14);
-    if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
+    ImGui::TextDisabled("Key rows. Format: offset;code[:label[:width]],code...   Example: 0;15:TAB:1.4,16:Q,17:W,18:E");
+    ImGui::TextDisabled("code = scan code (Monitor tab shows it; mouse buttons are 256 = left, 257 = right, 258 = middle). Empty row = unused.");
+    for (int i = 0; i < imshared::Config::kHudRows; ++i) {
+        char id[24]; snprintf(id, sizeof(id), "Row %d##hudrow%d", i + 1, i);
+        ImGui::SetNextItemWidth(430);
+        ImGui::InputText(id, s_cfg.hudRows[i], sizeof(s_cfg.hudRows[i]));
+        if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
+    }
+    if (ImGui::Button("Reset key layout")) { for (int i = 0; i < imshared::Config::kHudRows; ++i) s_cfg.ResetRow(i); changed = true; }
     changed |= ImGui::Checkbox("Tell KHA OS a menu is open while the monitor shows (only if it never appears otherwise)", &s_cfg.hudReportsOpen);
     ImGui::TextDisabled("KHA OS may only draw plugins that say they are open; that can make it treat the HUD as a menu. Leave off unless needed.");
     ImGui::TextDisabled("RenderFrame calls with the page closed: %ld  |  with the page open: %ld",
@@ -387,39 +393,7 @@ bool EnsureBackends(void* hwnd, void* device) {
 void DrawHud(float w, float h) {
     const imshared::Config cfg = imshared::GetConfig();
     if (!cfg.hudKeyMonitor) return;
-    auto snap = imshared::GetHudSnapshot(cfg.hudFade);
-    const bool anyAction = cfg.hudShowActions && !snap.actions.empty();
-    if (snap.held.empty() && snap.presses.empty() && !anyAction) return;  // idle: draw nothing
-
-    const float margin = 14.0f * cfg.hudScale;
-    const bool right = cfg.hudCorner == 1 || cfg.hudCorner == 3, bottom = cfg.hudCorner >= 2;
-    ImGui::SetNextWindowPos(ImVec2(right ? w - margin : margin, bottom ? h - margin : margin), ImGuiCond_Always,
-                            ImVec2(right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f));
-    ImGui::SetNextWindowBgAlpha(cfg.hudOpacity);
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
-                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
-                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove;
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * cfg.hudScale);
-    if (ImGui::Begin("##im_hud", nullptr, flags)) {
-        if (!snap.held.empty()) {
-            ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "Held");
-            for (uint32_t code : snap.held) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1.0f, 0.92f, 0.5f, 1.0f), "[%s]", KeyName(code).c_str()); }
-        }
-        int shown = 0;
-        for (size_t i = snap.presses.size(); i-- > 0 && shown < cfg.hudMaxLines; ++shown) {
-            const auto& p = snap.presses[i];
-            float a = 1.0f - p.age / cfg.hudFade; if (a < 0.1f) a = 0.1f;
-            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, a), "%s", KeyName(p.code).c_str());
-        }
-        if (cfg.hudShowActions)
-            for (size_t i = snap.actions.size(); i-- > 0 && i + 4 >= snap.actions.size();) {
-                const auto& a = snap.actions[i];
-                float al = 1.0f - a.age / cfg.hudFade; if (al < 0.1f) al = 0.1f;
-                ImGui::TextColored(ImVec4(0.5f, 1.0f, 0.65f, al), "%s %s", a.released ? "release" : "action", a.name.c_str());
-            }
-    }
-    ImGui::End();
-    ImGui::PopFont();
+    hudview::Draw(cfg, imshared::GetHudSnapshot(1.0f), w, h);
 }
 
 void FrameBody(void* hwnd, void* device, int w, int h) {

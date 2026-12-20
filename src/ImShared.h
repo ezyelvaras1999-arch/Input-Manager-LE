@@ -11,10 +11,21 @@ struct Config {
     bool unifiedCursor = true, restoreHiddenCursor = true, logEvents = false;
     bool blockMouse = true, blockNavKeys = true, blockConfirmKeys = true, blockPadNav = true, blockPadConfirm = true;
     // on-screen key monitor (HUD)
-    bool hudKeyMonitor = false, hudShowActions = true, hudReportsOpen = false;
+    bool hudKeyMonitor = false, hudReportsOpen = false;
+    bool hudAlways = true;             // keep the keyboard drawn while idle (false: only while something is pressed)
+    bool hudShowMouse = true;
     int hudCorner = 2;                 // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
-    float hudScale = 1.0f, hudOpacity = 0.55f, hudFade = 4.0f;
-    int hudMaxLines = 6;
+    float hudScale = 1.0f, hudOpacity = 0.8f, hudFade = 3.0f;
+    // Key layout, one text row each: "offset;code[:label[:width]],code..." (codes: DirectInput scan code, mouse 256+n).
+    static constexpr int kHudRows = 6;
+    char hudRows[kHudRows][200];
+    Config() { for (int i = 0; i < kHudRows; ++i) ResetRow(i); }
+    void ResetRow(int i) {
+        static const char* d[kHudRows] = {"1.25;59:F1", "0;15:TAB:1.4,16:Q,17:W,18:E", "1.15;30:A,31:S,32:D", "0;29:CTRL:1.4,46:C,47:V", "", ""};
+        const char* s = d[i]; int k = 0;
+        for (; s[k] && k < 199; ++k) hudRows[i][k] = s[k];
+        hudRows[i][k] = 0;
+    }
     char navKeys[160] = "17,30,31,32,200,203,205,208";  // DirectInput scan codes: W A S D, arrows
     char confirmKeys[160] = "18,57,28,156";             // E, Space, Enter, numpad Enter
 };
