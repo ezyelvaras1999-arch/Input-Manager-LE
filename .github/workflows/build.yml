@@ -13,6 +13,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -o core_tests tests/core_tests.cpp core/ImCore.cpp
           ./core_tests
+      - name: Key monitor drawing (headless Dear ImGui)
+        run: |
+          g++ -std=c++17 -O1 -fsanitize=address,undefined -Isrc -Ithird_party/imgui -o hud_smoke tests/hud_smoke.cpp src/HudView.cpp third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
+          ./hud_smoke
 
   plugins:
     runs-on: windows-latest
@@ -23,11 +27,11 @@ jobs:
         run: cmake -S . -B build -A Win32
       - name: Build
         run: cmake --build build --config Release
-      - name: Install into the game layout
-        run: cmake --install build --config Release --prefix package
+      - name: Install into the mod layout (InputManagerLE/SKSE/Plugins)
+        run: cmake --install build --config Release --prefix package/InputManagerLE
       - name: Add license and notices
         shell: bash
-        run: cp LICENSE NOTICE.md README.md package/
+        run: cp LICENSE NOTICE.md README.md package/InputManagerLE/
       - uses: actions/upload-artifact@v4
         with:
           name: InputManagerLE
