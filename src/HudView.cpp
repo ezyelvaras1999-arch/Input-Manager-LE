@@ -132,7 +132,8 @@ std::vector<Row> ParseRows(const imshared::Config& cfg) {
     return rows;
 }
 
-void Draw(const imshared::Config& cfg, const imshared::HudSnapshot& snap, float W, float H) {
+static void DrawMonitor(const imshared::Config& cfg, const imshared::HudSnapshot& snap, float W, float H) {
+    if (!cfg.hudKeyMonitor) return;
     std::vector<Row> rows = ParseRows(cfg);
     if (rows.empty() && !cfg.hudShowMouse) return;
     if (!cfg.hudAlways && snap.held.empty() && snap.presses.empty()) return;
@@ -213,6 +214,44 @@ void Draw(const imshared::Config& cfg, const imshared::HudSnapshot& snap, float 
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
+}
+
+// Messages and the typing-mode indicator: shown even when the key monitor is off.
+static void DrawOverlay(const imshared::Config& cfg, const imshared::HudSnapshot& snap, float W) {
+    if (snap.toasts.empty() && !snap.typing) return;
+    const float k = cfg.hudScale;
+    ImGui::SetNextWindowPos(ImVec2(W * 0.5f, 22.0f * k), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_AlwaysAutoResize;
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * k * 1.35f);
+    if (ImGui::Begin("##im_overlay", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        auto line = [&](const std::string& text, ImVec4 col, ImVec4 bg) {
+            const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
+            const ImVec2 pad(12.0f * k, 6.0f * k);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            dl->AddRectFilled(ImVec2(p.x - pad.x, p.y - pad.y), ImVec2(p.x + ts.x + pad.x, p.y + ts.y + pad.y), ImGui::ColorConvertFloat4ToU32(bg), 8.0f * k);
+            ImGui::TextColored(col, "%s", text.c_str());
+            ImGui::Dummy(ImVec2(0, pad.y * 2.0f));
+        };
+        if (snap.typing) line("TYPING MODE", ImVec4(1.0f, 0.85f, 0.35f, 1.0f), ImVec4(0.12f, 0.09f, 0.0f, 0.78f));
+        for (const auto& t : snap.toasts) {
+            float a = t.age < 2.0f ? 1.0f : std::max(0.0f, 1.0f - (t.age - 2.0f));
+            line(t.text, ImVec4(1, 1, 1, a), ImVec4(0.05f, 0.05f, 0.07f, 0.75f * a));
+        }
+    }
+    ImGui::End();
+    ImGui::PopFont();
+    ImGui::PopStyleVar(2);
+}
+
+void Draw(const imshared::Config& cfg, const imshared::HudSnapshot& snap, float W, float H) {
+    DrawMonitor(cfg, snap, W, H);
+    DrawOverlay(cfg, snap, W);
 }
 
 }  // namespace hudview

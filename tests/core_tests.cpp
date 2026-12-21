@@ -139,6 +139,22 @@ static void api_semantics() {
     CHECK(e.ActionName(0) == "Y");
 }
 
+static void effects_roundtrip() {
+    const std::string path = "/tmp/im_effects_test.ini";
+    {
+        Engine e; int a = e.CreateAction("Typing"); Mapping m; m.pc = {A, kPress, 1, 0, 0, 1};
+        m.effects.push_back({kEffectToggleTyping, ""});
+        m.effects.push_back({kEffectMessage, "Hello = world"});
+        e.SetMapping(a, m);
+        SaveActions(e, path);
+    }
+    Engine e; CHECK(LoadActions(e, path));
+    Mapping m; CHECK(e.GetMapping(e.FindAction("Typing"), m));
+    CHECK(m.effects.size() == 2);
+    CHECK(m.effects[0].type == kEffectToggleTyping);
+    CHECK(m.effects[1].type == kEffectMessage && m.effects[1].text == "Hello = world");
+}
+
 static void persistence_roundtrip() {
     const std::string path = "/tmp/im_actions_test.ini";
     {
@@ -162,7 +178,7 @@ static void persistence_roundtrip() {
 int main() {
     press_fires_on_down(); hold_needs_time(); hold_released_early(); combo_press_with_held_modifier();
     single_tap(); long_press_is_not_tap(); double_tap(); double_tap_too_slow(); single_vs_double_on_same_key();
-    tap_with_held_anchor(); custom_timings(); gamepad_mapping_independent(); api_semantics(); persistence_roundtrip();
+    tap_with_held_anchor(); custom_timings(); gamepad_mapping_independent(); api_semantics(); persistence_roundtrip(); effects_roundtrip();
     std::printf(failures ? "%d FAILED\n" : "all tests passed\n", failures);
     return failures ? 1 : 0;
 }

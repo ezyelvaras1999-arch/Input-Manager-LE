@@ -28,6 +28,19 @@ struct DeviceMapping {
     int modTaps = 1;
 };
 
+// What an action does by itself when it fires (besides telling the mods that listen to it).
+enum EffectType : int {
+    kEffectNone = 0,
+    kEffectToggleTyping = 1,      // typing mode on / off: other mods' hotkeys stop seeing the keyboard
+    kEffectTypingWhileHeld = 2,   // typing mode on while the input is held (Press / Hold actions)
+    kEffectToggleMonitor = 3,     // on-screen key monitor on / off
+    kEffectMessage = 4,           // message on the screen (text)
+};
+struct ActionEffect {
+    int type = kEffectNone;
+    std::string text;
+};
+
 struct Mapping {
     DeviceMapping pc;
     DeviceMapping pad;
@@ -35,6 +48,7 @@ struct Mapping {
     float holdDuration = 0.5f;
     float tapWindow = 0.35f;
     int gamepadGestureStick = 0;
+    std::vector<ActionEffect> effects;
 };
 
 struct Listener {

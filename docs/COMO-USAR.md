@@ -74,6 +74,22 @@ O modificador tem de estar carregado (em **Press**) ou carregado há tempo sufic
 
 **Apagar:** o botão *Delete this action* só funciona se no máximo um mod escutar a ação.
 
+## 5b. O que uma ação faz sozinha (efeitos)
+
+Em cada ação, a secção **When it fires** tem efeitos:
+
+| Efeito | O que faz |
+|---|---|
+| **Toggle typing mode** | liga e desliga o modo de escrita |
+| **Typing mode while held** | modo de escrita ligado enquanto manténs a tecla (ações Press ou Hold) |
+| **Toggle key monitor** | liga e desliga o monitor de teclas |
+| **Show a message** | mostra um texto no ecrã |
+
+**Modo de escrita:** serve para escrever num campo de texto sem que os atalhos de **outros mods** disparem (por exemplo, escrever um nome e a
+letra "i" abrir um menu de um mod). Enquanto está ligado, esses mods deixam de ver o teclado. O jogo continua a receber as teclas,
+por isso o campo de texto funciona. Aparece **TYPING MODE** no ecrã. Para o usar, cria uma ação, dá-lhe o efeito
+*Toggle typing mode* e escolhe a tecla (por exemplo F10).
+
 ## 6. Mouse Mode (precisa de comando)
 
 Usa o comando como rato, por exemplo nos menus do jogo.

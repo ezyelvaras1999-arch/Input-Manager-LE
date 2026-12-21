@@ -35,6 +35,7 @@ int main() {
     io.DisplaySize = ImVec2(1280, 720);
 
     imshared::Config cfg;
+    cfg.hudKeyMonitor = true;
     imshared::HudSnapshot idle, busy;
     busy.held = {15, 17, 256};
     busy.presses.push_back({264, 0.05f});
@@ -52,6 +53,22 @@ int main() {
     CHECK(Frame(cfg, busy) > 0);                       // mouse only
     cfg.hudShowMouse = false;
     CHECK(Frame(cfg, busy) == 0);                      // nothing to draw
+    // messages and the typing indicator show even with the monitor switched off
+    cfg = imshared::Config();                           // monitor off
+    cfg.hudAlways = true;
+    CHECK(Frame(cfg, busy) == 0);
+    // an auto-sized ImGui window is hidden on its very first frame: look at the second one
+    imshared::HudSnapshot msg;
+    msg.toasts.push_back({"Typing mode ON", 0.2f});
+    Frame(cfg, msg);
+    int one = Frame(cfg, msg);
+    CHECK(one > 20);
+    imshared::HudSnapshot typing; typing.typing = true;
+    Frame(cfg, typing);
+    CHECK(Frame(cfg, typing) > 20);
+    msg.toasts.push_back({"Another message", 2.5f});
+    Frame(cfg, msg);
+    CHECK(Frame(cfg, msg) > one);
     ImGui::DestroyContext(ctx);
     std::printf(failures ? "%d FAILED\n" : "hud smoke ok\n", failures);
     return failures ? 1 : 0;

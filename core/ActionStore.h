@@ -21,6 +21,11 @@ inline void SaveActions(Engine& e, const std::string& path) {
         s.SetFloat("HoldDuration", m.holdDuration);
         s.SetFloat("TapWindow", m.tapWindow);
         s.SetInt("GamepadGestureStick", m.gamepadGestureStick);
+        s.SetInt("EffectCount", (long long)m.effects.size());
+        for (size_t k = 0; k < m.effects.size(); ++k) {
+            s.SetInt("Effect" + std::to_string(k) + "Type", m.effects[k].type);
+            s.Set("Effect" + std::to_string(k) + "Text", m.effects[k].text);
+        }
     }
     ini.Save(path);
 }
@@ -43,6 +48,13 @@ inline bool LoadActions(Engine& e, const std::string& path) {
         m.holdDuration = s.GetFloat("HoldDuration", 0.5f);
         m.tapWindow = s.GetFloat("TapWindow", 0.35f);
         m.gamepadGestureStick = s.GetInt("GamepadGestureStick", 0);
+        int n = s.GetInt("EffectCount", 0);
+        for (int k = 0; k < n && k < 8; ++k) {
+            ActionEffect fx;
+            fx.type = s.GetInt("Effect" + std::to_string(k) + "Type", 0);
+            if (auto* t = s.Find("Effect" + std::to_string(k) + "Text")) fx.text = *t;
+            if (fx.type != kEffectNone) m.effects.push_back(fx);
+        }
         e.SetMapping(id, m);
     }
     e.TakeDirty();  // loading is not a change

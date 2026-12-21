@@ -2,7 +2,7 @@
 
 **Como usar (português): [docs/COMO-USAR.md](docs/COMO-USAR.md).**
 
-**0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
+**0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
 
 Skyrim **Legendary Edition** (1.9.32.0.8) · SKSE 1.7.3 · 32-bit.
 
@@ -59,6 +59,16 @@ A S D, CTRL C V.
 
 It is drawn from a hook on the game's Direct3D 9 device (`EndScene`), with its own Dear ImGui context. It does not use KHA OS,
 never reports a menu as open and never blocks the game. (`ReportsOpenToKhaos` from older versions is gone.)
+
+## Typing mode and effects
+
+Each action has a *When it fires* section (Actions tab) with effects: **Toggle typing mode**, **Typing mode while held**,
+**Toggle key monitor** and **Show a message**. Effects are saved in `Actions.ini` (`EffectCount`, `Effect0Type`, `Effect0Text`).
+
+**Typing mode** (inspired by the Type Mode mod) makes the hotkeys of other mods (SKSE's Papyrus `OnKeyDown`, other plugins that
+listen to the game's input) stop seeing the keyboard, so you can type in a text field without firing them. The game and KHA OS keep
+receiving every key, so the text field works. While it is on, Input Manager actions stay quiet except the typing-mode ones, and a
+"TYPING MODE" label shows on the screen. Messages and this label are drawn even if the key monitor is off.
 
 ## Files
 

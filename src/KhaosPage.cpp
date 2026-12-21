@@ -72,6 +72,11 @@ const Named kPad[] = {
     {"Left trigger (LT)", 9}, {"Right trigger (RT)", 10}};
 const char* kMouse[] = {"Left mouse", "Right mouse", "Middle mouse", "Mouse 4", "Mouse 5", "Mouse 6", "Mouse 7", "Mouse 8", "Wheel up", "Wheel down"};
 
+const Named kEffects[] = {
+    {"Toggle typing mode", kEffectToggleTyping}, {"Typing mode while held", kEffectTypingWhileHeld},
+    {"Toggle key monitor", kEffectToggleMonitor}, {"Show a message", kEffectMessage}};
+int EffectIndex(int type) { for (int i = 0; i < 4; ++i) if (kEffects[i].value == type) return i; return 0; }
+
 int StateIndex(int v) { for (int i = 0; i < 4; ++i) if (kStates[i].value == v) return i; return 0; }
 
 std::string KeyName(uint32_t code) {
@@ -217,6 +222,31 @@ void ActionEditor(int id) {
     if (n == 0) ImGui::TextDisabled("No mod listens to this action yet.");
     for (size_t i = 0; i < n; ++i) ImGui::BulletText("%s", e.ListenerMod(id, i).c_str());
 
+    Section("When it fires");
+    ImGui::TextDisabled("What this action does by itself, besides telling the mods that listen to it.");
+    for (size_t i = 0; i < m.effects.size(); ++i) {
+        ImGui::PushID((int)(1000 + i));
+        const int idx = EffectIndex(m.effects[i].type);
+        ImGui::SetNextItemWidth(210);
+        if (ImGui::BeginCombo("##fx", kEffects[idx].name)) {
+            for (int j = 0; j < 4; ++j)
+                if (ImGui::Selectable(kEffects[j].name, j == idx)) { m.effects[i].type = kEffects[j].value; changed = true; }
+            ImGui::EndCombo();
+        }
+        if (m.effects[i].type == kEffectMessage) {
+            char buf[96]; snprintf(buf, sizeof(buf), "%s", m.effects[i].text.c_str());
+            ImGui::SameLine(); ImGui::SetNextItemWidth(280);
+            if (ImGui::InputText("##fxtext", buf, sizeof(buf))) { m.effects[i].text = buf; changed = true; }
+        }
+        ImGui::SameLine();
+        const bool remove = ImGui::SmallButton("remove");
+        ImGui::PopID();
+        if (remove) { m.effects.erase(m.effects.begin() + (long)i); changed = true; break; }
+    }
+    if (m.effects.size() < 8 && ImGui::Button("Add effect")) { m.effects.push_back({kEffectToggleTyping, ""}); changed = true; }
+    ImGui::TextDisabled("Typing mode: other mods' hotkeys stop seeing the keyboard, so you can type in a text field. The game still gets the keys.");
+    ImGui::TextDisabled("\"while held\" fits a Press or Hold action. Typing-mode actions keep working while typing; everything else is silenced.");
+
     if (changed) Commit(id, m);
 
     ImGui::Spacing();
@@ -307,6 +337,11 @@ void PageSettings() {
     if (ImGui::Button("Reset key layout")) { for (int i = 0; i < imshared::Config::kHudRows; ++i) s_cfg.ResetRow(i); changed = true; }
     ImGui::TextDisabled("The monitor draws itself in the game; it does not depend on KHA OS and never blocks the game.");
 
+    Section("Typing mode");
+    ImGui::TextWrapped("While typing mode is on, the hotkeys of other mods (Papyrus OnKeyDown and plugins' own) stop seeing the keyboard, and Input Manager actions stay quiet except the typing-mode ones. The game and KHA OS still get every key, so text fields work. A \"TYPING MODE\" label shows on the screen.");
+    ImGui::TextWrapped("To use it, give an action the effect \"Toggle typing mode\" (Actions tab, \"When it fires\") and choose its key.");
+    if (ImGui::Button(imshared::TypingActive() ? "Switch typing mode OFF now" : "Switch typing mode ON now")) imshared::SetTyping(!imshared::TypingActive());
+
     Section("Diagnostics");
     changed |= ImGui::Checkbox("Write every action event to InputManager.log", &s_cfg.logEvents);
 
@@ -336,7 +371,8 @@ void PageAbout() {
     Section("Status");
     ImGui::Text("KHA OS hub open:                 %s", cursorfix::HubOpen() ? "yes" : "no");
     ImGui::Text("Game input receivers filtered:   %ld", inputgate::PatchedSinks());
-    ImGui::Text("Events hidden from the game:     %ld", inputgate::BlockedEvents());
+    ImGui::Text("Other mods' receivers (typing):  %ld", inputgate::PatchedThirdParty());
+    ImGui::Text("Events hidden:                   %ld", inputgate::BlockedEvents());
     ImGui::Text("Actions:                         %u", (unsigned)imshared::GetEngine().ActionCount());
     Section("Not in this version");
     ImGui::BulletText("Motions and gestures");

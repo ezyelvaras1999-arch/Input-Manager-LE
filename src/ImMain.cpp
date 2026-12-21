@@ -42,6 +42,9 @@ std::vector<uint32_t> g_held;
 std::deque<HudPress> g_presses;
 std::deque<HudAct> g_acts;
 volatile LONG g_hudOn = 0;
+struct HudToast { std::string text; double t; };
+std::deque<HudToast> g_toasts;
+double g_drawUntil = 0;  // the HUD has something to show until this time (messages)
 
 void HudKey(uint32_t key, bool down) {
     EnterCriticalSection(&g_hudLock);
@@ -141,10 +144,42 @@ imshared::Config LoadSettingsFile() {
 }
 
 // ------------------------------------------------------------------ events out
+bool HasTypingEffect(const Mapping& m) {
+    for (const auto& fx : m.effects)
+        if (fx.type == kEffectToggleTyping || fx.type == kEffectTypingWhileHeld) return true;
+    return false;
+}
+
+// What an action does by itself. Typing-mode effects always run (they are the way out of typing mode);
+// the others stay quiet while typing so letters typed in a text field cannot fire anything.
+void RunEffects(EventKind kind, const Mapping& m) {
+    const bool trig = kind == EventKind::Triggered, typing = imshared::TypingActive();
+    for (const auto& fx : m.effects) {
+        switch (fx.type) {
+            case kEffectToggleTyping: if (trig) imshared::SetTyping(!typing); break;
+            case kEffectTypingWhileHeld: imshared::SetTyping(trig); break;
+            case kEffectToggleMonitor:
+                if (trig && !typing) {
+                    imshared::Config c = imshared::GetConfig();
+                    c.hudKeyMonitor = !c.hudKeyMonitor;
+                    imshared::SetConfig(c);
+                    imshared::ShowToast(c.hudKeyMonitor ? "Key monitor ON" : "Key monitor OFF");
+                }
+                break;
+            case kEffectMessage: if (trig && !typing) imshared::ShowToast(fx.text.empty() ? "(empty message)" : fx.text); break;
+            default: break;
+        }
+    }
+}
+
 void Dispatch(EventKind kind, int id, const std::string& name) {
     char buf[200];
     snprintf(buf, sizeof(buf), "%s: %s", kind == EventKind::Triggered ? "triggered" : "released", name.c_str());
     PushLine(buf);
+    Mapping m;
+    const bool have = g_engine.GetMapping(id, m);
+    if (have) RunEffects(kind, m);
+    if (imshared::TypingActive() && !(have && HasTypingEffect(m))) return;  // typing: nothing else reacts
     if (g_cfg.logEvents) w32::Log("event %s (id %d)", buf, id);
     std::vector<IM::EventCallback> cbs;
     EnterCriticalSection(&g_cbLock);
@@ -381,11 +416,28 @@ HudSnapshot GetHudSnapshot(float keep) {
     o.held = g_held;
     for (auto& p : g_presses) if (now - p.t <= keep) o.presses.push_back({p.code, (float)(now - p.t)});
     for (auto& a : g_acts) if (now - a.t <= keep) o.actions.push_back({a.name, a.released, (float)(now - a.t)});
+    for (auto& t : g_toasts) if (now - t.t < 3.0) o.toasts.push_back({t.text, (float)(now - t.t)});
+    o.typing = inputgate::Typing();
     LeaveCriticalSection(&g_hudLock);
     return o;
 }
 void MonitorTouch() { g_monitorUntil = w32::Now() + 1.5; }
 bool HudEnabled() { return g_hudOn != 0; }
+bool HudNeedsDraw() { return g_hudOn != 0 || inputgate::Typing() || w32::Now() < g_drawUntil; }
+void ShowToast(const std::string& text) {
+    EnterCriticalSection(&g_hudLock);
+    g_toasts.push_back({text, w32::Now()});
+    while (g_toasts.size() > 4) g_toasts.pop_front();
+    g_drawUntil = w32::Now() + 3.2;
+    LeaveCriticalSection(&g_hudLock);
+}
+bool TypingActive() { return inputgate::Typing(); }
+void SetTyping(bool on) {
+    if (inputgate::Typing() == on) return;
+    inputgate::SetTyping(on);
+    ShowToast(on ? "Typing mode ON" : "Typing mode OFF");
+    w32::Log("typing mode %s", on ? "ON" : "OFF");
+}
 void NoteExternal(const std::string& text) { PushLine(text); }
 }  // namespace imshared
 
@@ -406,7 +458,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.5.0 ---");
+    w32::Log("--- Input Manager LE 0.6.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {

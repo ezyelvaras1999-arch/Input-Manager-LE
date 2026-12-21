@@ -36,15 +36,23 @@ void SetConfig(const Config& c);  // applies and saves Settings.ini
 
 struct Line { double age; std::string text; };  // age in seconds, oldest first
 std::vector<Line> RecentLines();
+struct Toast { std::string text; float age; };
+
 struct HudSnapshot {
     struct Press { uint32_t code; float age; };
     struct ActionEv { std::string name; bool released; float age; };
     std::vector<uint32_t> held;     // codes down right now (oldest first)
     std::vector<Press> presses;     // newest last
     std::vector<ActionEv> actions;  // newest last
+    std::vector<Toast> toasts;      // messages on the screen, oldest first
+    bool typing = false;            // typing mode is on
 };
 HudSnapshot GetHudSnapshot(float keepSeconds);
-bool HudEnabled();
+bool HudEnabled();               // the key monitor is switched on
+bool HudNeedsDraw();             // monitor on, or a message / the typing indicator to show
+void ShowToast(const std::string& text);
+bool TypingActive();
+void SetTyping(bool on);         // typing mode (shows a message)
 void MonitorTouch();                            // the page calls it while the Monitor tab is visible
 void NoteExternal(const std::string& text);
 

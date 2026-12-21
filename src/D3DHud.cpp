@@ -51,21 +51,38 @@ bool Ensure(IDirect3DDevice9* dev) {
     return true;
 }
 
-bool BackbufferIsTarget(IDirect3DDevice9* dev, UINT& w, UINT& h) {
+bool BackbufferSize(IDirect3DDevice9* dev, UINT& w, UINT& h, bool requireTarget) {
     IDirect3DSurface9 *rt = nullptr, *bb = nullptr;
     bool ok = false;
-    if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt && SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb && rt == bb) {
+    if (SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
         D3DSURFACE_DESC d;
-        if (SUCCEEDED(rt->GetDesc(&d))) { w = d.Width; h = d.Height; ok = true; }
+        if (SUCCEEDED(bb->GetDesc(&d))) {
+            w = d.Width; h = d.Height; ok = true;
+            if (requireTarget) {
+                ok = false;
+                if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
+                    D3DSURFACE_DESC r;
+                    // the same surface, or one with the back buffer's size and format (some renderers hand out a twin)
+                    if (rt == bb || (SUCCEEDED(rt->GetDesc(&r)) && r.Width == d.Width && r.Height == d.Height && r.Format == d.Format)) ok = true;
+                }
+            }
+        }
     }
     if (rt) rt->Release();
     if (bb) bb->Release();
     return ok;
 }
 
-void DrawHud(IDirect3DDevice9* dev) {
+long g_nEnd = 0, g_nEndOnTarget = 0, g_nPresent = 0, g_nDrawEnd = 0, g_nDrawPresent = 0;
+double g_lastDraw = 0, g_lastLog = 0;
+bool g_inFallback = false;
+
+// Returns true when a frame was drawn.
+bool DrawHud(IDirect3DDevice9* dev, bool requireTarget) {
     UINT w = 0, h = 0;
-    if (!BackbufferIsTarget(dev, w, h)) return;
+    if (!BackbufferSize(dev, w, h, requireTarget)) return false;
+    if (requireTarget) ++g_nEndOnTarget;
+    bool drawn = false;
     khaospage::Lock();  // ImGui keeps one global "current context": the page (other thread) must not run meanwhile
     try {
         if (Ensure(dev)) {
@@ -80,7 +97,8 @@ void DrawHud(IDirect3DDevice9* dev) {
             ImGui::EndFrame();
             ImGui::Render();
             ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-            if (++g_frames == 1) w32::Log("D3DHud: first frame drawn (%ux%u)", w, h);
+            drawn = true;
+            if (++g_frames == 1) w32::Log("D3DHud: first frame drawn (%ux%u, %s)", w, h, requireTarget ? "in EndScene" : "in Present");
         } else {
             g_failed = true;
             w32::Log("D3DHud: could not start the DX9 backend");
@@ -89,14 +107,44 @@ void DrawHud(IDirect3DDevice9* dev) {
         if (++g_faults >= 3) { g_failed = true; w32::Log("D3DHud: disabled after repeated faults"); }
     }
     khaospage::Unlock();
+    return drawn;
 }
 
 HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* dev) {
-    if (!g_drawn && !g_failed && imshared::HudEnabled()) { g_drawn = true; DrawHud(dev); }
+    ++g_nEnd;
+    if (!g_failed && !g_inFallback && imshared::HudNeedsDraw()) {
+        double now = w32::Now();
+        // once per frame (Present re-arms it); also re-arms by itself if Present never reaches us
+        if ((!g_drawn || now - g_lastDraw > 0.05) && DrawHud(dev, true)) { g_drawn = true; g_lastDraw = now; ++g_nDrawEnd; }
+    }
     return g_endScene(dev);
 }
+
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND c, const RGNDATA* d) {
-    g_drawn = false;  // new frame: the first EndScene on the back buffer draws the monitor
+    ++g_nPresent;
+    if (!g_failed && !g_drawn && imshared::HudNeedsDraw()) {
+        // nothing was drawn during EndScene this frame (the render target was never the back buffer): draw now, in a scene of our own
+        IDirect3DSurface9 *bb = nullptr, *old = nullptr;
+        if (SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
+            dev->GetRenderTarget(0, &old);
+            dev->SetRenderTarget(0, bb);
+            if (SUCCEEDED(dev->BeginScene())) {
+                g_inFallback = true;
+                if (DrawHud(dev, false)) ++g_nDrawPresent;
+                dev->EndScene();
+                g_inFallback = false;
+            }
+            if (old) { dev->SetRenderTarget(0, old); old->Release(); }
+            bb->Release();
+        }
+    }
+    g_drawn = false;  // new frame
+    double now = w32::Now();
+    if (now - g_lastLog > 10.0 && imshared::HudNeedsDraw()) {
+        g_lastLog = now;
+        w32::Log("D3DHud: EndScene calls=%ld (on the back buffer=%ld) Present calls=%ld | frames drawn in EndScene=%ld in Present=%ld%s",
+                 g_nEnd, g_nEndOnTarget, g_nPresent, g_nDrawEnd, g_nDrawPresent, g_failed ? " | DISABLED" : "");
+    }
     return g_present(dev, a, b, c, d);
 }
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
