@@ -1,6 +1,6 @@
-// The vtable of IDirect3DDevice9 is shared by every device of the same d3d9.dll, so a throw-away device
-// (null reference rasteriser, hidden window) is enough to find EndScene / Present / Reset, and patching
-// them affects the game's real device.
+// EndScene / Present / Reset are found through a throw-away device (null reference rasteriser, hidden window) and
+// hooked at the function itself (hot-patch), so every caller reaches the hook, whatever copy of the device's
+// function table it uses. If a function cannot be hot-patched, its table slot is patched instead.
 #include "D3DHud.h"
 #include "HudView.h"
 #include "ImShared.h"
@@ -19,13 +19,15 @@ using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAME
 EndSceneFn g_endScene = nullptr;
 PresentFn g_present = nullptr;
 ResetFn g_reset = nullptr;
+void *g_tgtEnd = nullptr, *g_tgtPresent = nullptr, *g_tgtReset = nullptr;  // function addresses that carry our hooks
 
 ImGuiContext* g_ctx = nullptr;
-IDirect3DDevice9* g_dev = nullptr;
-bool g_backend = false, g_failed = false, g_drawn = false;
+IDirect3DDevice9* g_dev = nullptr;      // device the backend was created for
+IDirect3DDevice9* g_primary = nullptr;  // the game's device: the first one seen drawing to a real back buffer
+bool g_backend = false, g_failed = false, g_drawn = false, g_inFallback = false;
 int g_faults = 0;
-double g_prevTime = 0;
-long g_frames = 0;
+double g_prevTime = 0, g_lastDraw = 0;
+long g_frames = 0, g_nEnd = 0, g_nEndOnTarget = 0, g_nPresent = 0, g_nDrawEnd = 0, g_nDrawPresent = 0;
 
 void ShutdownBackend() {
     if (g_backend && g_ctx) { ImGui::SetCurrentContext(g_ctx); ImGui_ImplDX9_Shutdown(); }
@@ -73,11 +75,14 @@ bool BackbufferSize(IDirect3DDevice9* dev, UINT& w, UINT& h, bool requireTarget)
     return ok;
 }
 
-long g_nEnd = 0, g_nEndOnTarget = 0, g_nPresent = 0, g_nDrawEnd = 0, g_nDrawPresent = 0;
-double g_lastDraw = 0, g_lastLog = 0;
-bool g_inFallback = false;
+// The game's device is the first one that draws to a real-sized back buffer; other devices (overlays) are left alone.
+bool IsPrimary(IDirect3DDevice9* dev) {
+    if (g_primary) return dev == g_primary;
+    UINT w = 0, h = 0;
+    if (BackbufferSize(dev, w, h, false) && w >= 480 && h >= 270) { g_primary = dev; w32::Log("D3DHud: game device %p (%ux%u)", (void*)dev, w, h); return true; }
+    return false;
+}
 
-// Returns true when a frame was drawn.
 bool DrawHud(IDirect3DDevice9* dev, bool requireTarget) {
     UINT w = 0, h = 0;
     if (!BackbufferSize(dev, w, h, requireTarget)) return false;
@@ -111,8 +116,8 @@ bool DrawHud(IDirect3DDevice9* dev, bool requireTarget) {
 }
 
 HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* dev) {
-    ++g_nEnd;
-    if (!g_failed && !g_inFallback && imshared::HudNeedsDraw()) {
+    if (++g_nEnd == 1) w32::Log("D3DHud: first EndScene call reached the hook (device %p)", (void*)dev);
+    if (!g_failed && !g_inFallback && imshared::HudNeedsDraw() && IsPrimary(dev)) {
         double now = w32::Now();
         // once per frame (Present re-arms it); also re-arms by itself if Present never reaches us
         if ((!g_drawn || now - g_lastDraw > 0.05) && DrawHud(dev, true)) { g_drawn = true; g_lastDraw = now; ++g_nDrawEnd; }
@@ -121,8 +126,8 @@ HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* dev) {
 }
 
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND c, const RGNDATA* d) {
-    ++g_nPresent;
-    if (!g_failed && !g_drawn && imshared::HudNeedsDraw()) {
+    if (++g_nPresent == 1) w32::Log("D3DHud: first Present call reached the hook (device %p)", (void*)dev);
+    if (!g_failed && !g_drawn && imshared::HudNeedsDraw() && IsPrimary(dev)) {
         // nothing was drawn during EndScene this frame (the render target was never the back buffer): draw now, in a scene of our own
         IDirect3DSurface9 *bb = nullptr, *old = nullptr;
         if (SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
@@ -139,19 +144,25 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* dev, const RECT* a, cons
         }
     }
     g_drawn = false;  // new frame
-    double now = w32::Now();
-    if (now - g_lastLog > 10.0 && imshared::HudNeedsDraw()) {
-        g_lastLog = now;
-        w32::Log("D3DHud: EndScene calls=%ld (on the back buffer=%ld) Present calls=%ld | frames drawn in EndScene=%ld in Present=%ld%s",
-                 g_nEnd, g_nEndOnTarget, g_nPresent, g_nDrawEnd, g_nDrawPresent, g_failed ? " | DISABLED" : "");
-    }
     return g_present(dev, a, b, c, d);
 }
+
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     khaospage::Lock();
     if (g_backend && g_ctx) { ImGui::SetCurrentContext(g_ctx); ImGui_ImplDX9_InvalidateDeviceObjects(); }
     khaospage::Unlock();
     return g_reset(dev, pp);  // device objects are recreated by the next NewFrame
+}
+
+// Hot-patches the function; if it cannot be (prologue is not "mov edi,edi"), swaps the table slot instead.
+bool HookMethod(void** table, int index, void* hook, void** original, const char* name) {
+    void* fn = table[index];
+    auto b = (uint8_t*)fn;
+    if (b == (uint8_t*)hook) return true;
+    if (w32::HookXInputFunction(b, hook, original)) { w32::Log("D3DHud: %s hooked at the function (%p)", name, fn); return true; }
+    w32::Log("D3DHud: %s entry bytes %02X %02X %02X not hot-patchable: patching the table slot", name, b[0], b[1], b[2]);
+    *original = fn;
+    return w32::Patch(&table[index], &hook, sizeof(void*));
 }
 
 LRESULT CALLBACK DummyProc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcA(h, m, w, l); }
@@ -177,19 +188,38 @@ DWORD WINAPI Worker(void*) {
     }
     if (dev) {
         void** vt = *(void***)dev;
-        g_reset = (ResetFn)vt[16]; g_present = (PresentFn)vt[17]; g_endScene = (EndSceneFn)vt[42];
-        void *hr = (void*)HookReset, *hp = (void*)HookPresent, *he = (void*)HookEndScene;
-        bool ok = w32::Patch(&vt[16], &hr, sizeof(void*)) && w32::Patch(&vt[17], &hp, sizeof(void*)) && w32::Patch(&vt[42], &he, sizeof(void*));
-        w32::Log(ok ? "D3DHud: Direct3D 9 hooks installed (EndScene / Present / Reset)" : "D3DHud: could not patch the device vtable");
+        g_tgtReset = vt[16]; g_tgtPresent = vt[17]; g_tgtEnd = vt[42];
+        bool ok = HookMethod(vt, 16, (void*)HookReset, (void**)&g_reset, "Reset") &&
+                  HookMethod(vt, 17, (void*)HookPresent, (void**)&g_present, "Present") &&
+                  HookMethod(vt, 42, (void*)HookEndScene, (void**)&g_endScene, "EndScene");
+        w32::Log(ok ? "D3DHud: Direct3D 9 hooks installed" : "D3DHud: could not install every hook");
         dev->Release();
     }
     if (d9) d9->Release();
     if (win) DestroyWindow(win);
     UnregisterClassA(wc.lpszClassName, wc.hInstance);
-    return 0;
+
+    for (;;) {  // report every 10 s while the overlay has something to draw
+        Sleep(10000);
+        if (!imshared::HudNeedsDraw()) continue;
+        w32::Log("D3DHud: EndScene calls=%ld (on the back buffer=%ld) Present calls=%ld | frames drawn in EndScene=%ld in Present=%ld%s",
+                 g_nEnd, g_nEndOnTarget, g_nPresent, g_nDrawEnd, g_nDrawPresent, g_failed ? " | DISABLED" : "");
+        if (g_nEnd == 0 && g_nPresent == 0) w32::Log("D3DHud: the game has not called the hooked functions yet (waiting for the page to hand over the device)");
+    }
 }
 }  // namespace
 
 void Start() { if (HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr)) CloseHandle(t); }
 
+// Called from the KHA OS frame callback with the device KHA OS itself draws on.
+void NoteDevice(void* device) {
+    static bool tried = false;
+    if (tried || !device || g_nEnd > 0 || g_nPresent > 0 || !g_endScene) return;  // the first hooks work, or are not installed yet
+    tried = true;
+    void** vt = *(void***)device;
+    w32::Log("D3DHud: the start-up hooks never fired; hooking the device KHA OS drew on (%p, EndScene=%p Present=%p)", device, vt[42], vt[17]);
+    void* oe = nullptr; void* op = nullptr;
+    if (vt[42] != g_tgtEnd && vt[42] != (void*)HookEndScene) { if (HookMethod(vt, 42, (void*)HookEndScene, &oe, "EndScene (device)")) g_endScene = (EndSceneFn)oe; }
+    if (vt[17] != g_tgtPresent && vt[17] != (void*)HookPresent) { if (HookMethod(vt, 17, (void*)HookPresent, &op, "Present (device)")) g_present = (PresentFn)op; }
+}
 }  // namespace d3dhud

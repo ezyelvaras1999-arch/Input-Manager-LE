@@ -12,6 +12,7 @@
 #endif
 #include "CursorFix.h"
 #include "ImShared.h"
+#include "D3DHud.h"
 #include "HudView.h"
 #include "InputGate.h"
 #include "KhaosPage.h"
@@ -440,6 +441,7 @@ void FrameBody(void* hwnd, void* device, int w, int h) {
 
 void RenderFrame(void* hwnd, void* device, int w, int h) {
     if (s_failed || !hwnd || !device) return;
+    d3dhud::NoteDevice(device);
     try { FrameBody(hwnd, device, w, h); }
     catch (...) {
         s_capture = kNone;

@@ -188,6 +188,12 @@ O jogador escolhe a tecla na página; o teu plugin só recebe o evento.
 
 ## 12. Se algo correr mal
 
+**O monitor não aparece?** No `InputManager.log` procura as linhas `D3DHud:`. Boas notícias: `first EndScene call reached the hook` e
+`first frame drawn`. Se o log mostrar `EndScene calls=0`, abre a página do Input Manager no KHA OS uma vez: o mod usa o dispositivo
+que o KHA OS lhe entrega e liga-se a ele (aparece `hooking the device KHA OS drew on`). Envia o log em qualquer caso.
+
+**Dois cursores?** Procura `CursorFix:` no log. `game window ... subclassed` e `hub closed, cursor restored` são o normal.
+
 1. Fecha o jogo e abre `InputManager.log` (e `MouseMode.log`).
 2. Procura linhas com `ERROR` ou `could not`.
 3. Envia o log, as `.ini` e uma descrição do que fizeste.

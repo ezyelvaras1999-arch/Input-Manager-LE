@@ -211,7 +211,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     g_iniPath = g_dir + "\\Settings.ini";
     w32::LogPath() = g_dir + "\\MouseMode.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Mouse Mode LE 0.6.0 ---");
+    w32::Log("--- Mouse Mode LE 0.6.1 ---");
     LoadSettings();
     if (HANDLE t = CreateThread(nullptr, 0, Setup, nullptr, 0, nullptr)) CloseHandle(t);
     return true;

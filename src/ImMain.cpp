@@ -236,6 +236,7 @@ void SaveIfDirty() {
 }
 void OnFrame() {
     double t = w32::Now();
+    cursorfix::TickFromInput();
     g_engine.Tick(t);
     if (t - g_lastSave > 1.0) { g_lastSave = t; SaveIfDirty(); }
     if (t - g_lastDiag > 5.0) {
@@ -458,7 +459,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.6.0 ---");
+    w32::Log("--- Input Manager LE 0.6.1 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {

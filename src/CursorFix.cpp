@@ -76,6 +76,7 @@ void ScanPanels() {  // other KHA OS plugins export KHAOS_IsMenuOpen
 // ------------------------------------------------------------ runs on the window thread
 bool g_wasOpen = false;
 int g_added = 0;
+DWORD g_tickThread = 0;  // the thread that owns the cursor state: the window's thread, or the input polling thread until it is known
 void Tick() {
     const bool open = HubOpen();
     if (open) {
@@ -100,7 +101,7 @@ void Tick() {
 }
 
 LRESULT CALLBACK OurProc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == kTickMsg) { Tick(); return 0; }
+    if (m == kTickMsg) { g_tickThread = GetCurrentThreadId(); Tick(); return 0; }
     if (MouseCaptured() && ((m >= WM_MOUSEFIRST && m <= 0x020E && m != WM_MOUSEACTIVATE) || m == WM_NCMOUSEMOVE)) {
         // KHA OS (installed after us, so it runs first) has already seen this message: the game must not.
         return 0;
@@ -108,15 +109,21 @@ LRESULT CALLBACK OurProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return g_unicode ? CallWindowProcW(g_prevProc, h, m, w, l) : CallWindowProcA(g_prevProc, h, m, w, l);
 }
 
-BOOL CALLBACK FindGameWindow(HWND h, LPARAM out) {
+struct Search { HWND best = nullptr; int score = 0; bool log = false; };
+BOOL CALLBACK FindGameWindow(HWND h, LPARAM lp) {
+    auto* s = (Search*)lp;
     DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
-    if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
+    if (pid != GetCurrentProcessId() || GetWindow(h, GW_OWNER)) return TRUE;
     char cls[64] = {}; GetClassNameA(h, cls, sizeof(cls));
-    if (!strcmp(cls, "ConsoleWindowClass") || !strcmp(cls, "IME")) return TRUE;
-    RECT r; GetClientRect(h, &r);
-    if (r.right < 320 || r.bottom < 200) return TRUE;
-    *(HWND*)out = h;
-    return FALSE;
+    RECT r = {}; GetClientRect(h, &r);
+    if (s->log) w32::Log("CursorFix: window candidate class='%s' visible=%d client=%ldx%ld", cls, IsWindowVisible(h) ? 1 : 0, r.right, r.bottom);
+    if (!strcmp(cls, "ConsoleWindowClass") || !strcmp(cls, "IME") || !strcmp(cls, "InputManagerLEDummy")) return TRUE;
+    int score = 0;
+    if (!strcmp(cls, "Skyrim")) score += 100;
+    if (IsWindowVisible(h)) score += 10;
+    if (r.right >= 320 && r.bottom >= 200) score += 5;
+    if (score > s->score) { s->score = score; s->best = h; }
+    return TRUE;
 }
 
 DWORD WINAPI Worker(void*) {
@@ -141,15 +148,19 @@ DWORD WINAPI Worker(void*) {
 
     // outermost-but-one window procedure: installed now, so KHA OS (which subclasses when it opens) sits in front of it
     HWND win = nullptr;
-    for (int i = 0; i < 600 && !win; ++i) { EnumWindows(FindGameWindow, (LPARAM)&win); if (!win) Sleep(200); }
+    for (int i = 0; !win; ++i) {  // never give up: heavily modded games take minutes to show their window
+        Search se; se.log = (i == 150);  // after 75 s, say what windows exist (once)
+        EnumWindows(FindGameWindow, (LPARAM)&se);
+        if (se.best && se.score >= 100) win = se.best;                 // the "Skyrim" window class
+        else if (se.best && i > 40 && se.score >= 15) win = se.best;   // otherwise a visible, big enough window, after 20 s
+        else Sleep(500);
+    }
     if (win) {
         g_hwnd = win;
         g_unicode = IsWindowUnicode(win) != 0;
         g_prevProc = (WNDPROC)(g_unicode ? SetWindowLongPtrW(win, GWLP_WNDPROC, (LONG_PTR)OurProc)
                                          : SetWindowLongPtrA(win, GWLP_WNDPROC, (LONG_PTR)OurProc));
         w32::Log("CursorFix: game window %p subclassed (%s)", (void*)win, g_unicode ? "unicode" : "ansi");
-    } else {
-        w32::Log("CursorFix: game window not found; the cursor is not restored when KHA OS closes");
     }
     Sleep(8000);  // let the other plugins load
     ScanPanels();
@@ -167,6 +178,12 @@ bool MouseCaptured() {
     if (g_pageProbe && g_pageProbe()) return true;
     for (LONG i = 0; i < g_panelCount; ++i) if (g_panels[i]()) return true;
     return false;
+}
+
+void TickFromInput() {
+    const DWORD me = GetCurrentThreadId();
+    if (!g_tickThread) g_tickThread = me;  // until the window's thread is known
+    if (me == g_tickThread) Tick();
 }
 
 void SetEnabled(bool on) { g_enabled = on ? 1 : 0; }
