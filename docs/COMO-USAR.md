@@ -85,6 +85,10 @@ Em cada ação, a secção **When it fires** tem efeitos:
 | **Toggle key monitor** | liga e desliga o monitor de teclas |
 | **Show a message** | mostra um texto no ecrã |
 
+**Não precisas do modo de escrita para escrever na página do Input Manager.** A página recebe o texto diretamente do teclado.
+O modo de escrita é para **outros** campos de texto do jogo (por exemplo, o nome da personagem na criação) quando tens mods com atalhos.
+Para o testar: liga-o (ação com o efeito, ou o botão em Settings), abre um campo de texto do jogo e escreve; os atalhos dos outros mods não devem disparar.
+
 **Modo de escrita:** serve para escrever num campo de texto sem que os atalhos de **outros mods** disparem (por exemplo, escrever um nome e a
 letra "i" abrir um menu de um mod). Enquanto está ligado, esses mods deixam de ver o teclado. O jogo continua a receber as teclas,
 por isso o campo de texto funciona. Aparece **TYPING MODE** no ecrã. Para o usar, cria uma ação, dá-lhe o efeito
@@ -135,6 +139,10 @@ e as teclas acendem quando as carregas. Não depende do KHA OS nem bloqueia o jo
   O **código** de qualquer tecla aparece na aba **Monitor** quando a carregas. O nome e a largura são opcionais.
   O rato é `256` (esquerdo), `257` (direito), `258` (meio), `259` e `260` (laterais).
 - **Reset key layout** volta à disposição por defeito.
+- **Esconder nos menus:** marca *Hide the keyboard / mouse while a game menu is open* e o teclado e o rato deixam de aparecer quando há um menu
+  do jogo aberto (inventário, mapa, diálogo...). Os avisos e o letreiro TYPING MODE continuam a aparecer. A página mostra os menus abertos nesse
+  momento. Os menus que estão sempre abertos durante o jogo (HUD Menu e outros) estão numa lista de **menus que não contam**; se algum
+  esconder o monitor sem razão, acrescenta o nome à lista. O `InputManager.log` regista os menus abertos (`MenuWatch: open menus [...]`).
 
 ## 8. Cursor único e bloqueio no KHA OS
 

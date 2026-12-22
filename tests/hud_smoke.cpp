@@ -53,6 +53,16 @@ int main() {
     CHECK(Frame(cfg, busy) > 0);                       // mouse only
     cfg.hudShowMouse = false;
     CHECK(Frame(cfg, busy) == 0);                      // nothing to draw
+    // hidden while a game menu is open, only when asked to
+    cfg = imshared::Config();
+    cfg.hudKeyMonitor = true;
+    busy.menuOpen = true;
+    CHECK(Frame(cfg, busy) > 200);                      // option off: still drawn
+    cfg.hudHideInMenus = true;
+    CHECK(Frame(cfg, busy) == 0);                       // option on and a menu is open
+    busy.menuOpen = false;
+    CHECK(Frame(cfg, busy) > 200);                      // no menu: drawn
+    cfg.hudHideInMenus = false;
     // messages and the typing indicator show even with the monitor switched off
     cfg = imshared::Config();                           // monitor off
     cfg.hudAlways = true;

@@ -15,6 +15,7 @@
 #include "D3DHud.h"
 #include "HudView.h"
 #include "InputGate.h"
+#include "MenuWatch.h"
 #include "KhaosPage.h"
 #include "imgui.h"
 #include "backends/imgui_impl_dx9.h"
@@ -23,6 +24,7 @@
 #include <d3d9.h>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -320,6 +322,16 @@ void PageSettings() {
     changed |= ImGui::Checkbox("Show the keyboard / mouse monitor while playing", &s_cfg.hudKeyMonitor);
     changed |= ImGui::Checkbox("Always visible (off: only while something is pressed)", &s_cfg.hudAlways);
     changed |= ImGui::Checkbox("Draw the mouse", &s_cfg.hudShowMouse);
+    changed |= ImGui::Checkbox("Hide the keyboard / mouse while a game menu is open", &s_cfg.hudHideInMenus);
+    if (s_cfg.hudHideInMenus) {
+        ImGui::SetNextItemWidth(430);
+        ImGui::InputText("Menus that do not count##ignoremenus", s_cfg.hudIgnoreMenus, sizeof(s_cfg.hudIgnoreMenus));
+        if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
+        menuwatch::AnyBlockingMenuOpen(s_cfg.hudIgnoreMenus);
+        const std::string open = imshared::OpenMenusText();
+        ImGui::TextDisabled("Open game menus right now: %s", open.empty() ? "(none)" : open.c_str());
+        ImGui::TextDisabled("Menus that are always open in play (HUD Menu, ...) are in the list so they do not hide the monitor. Add any other name that does.");
+    }
     const char* corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
     ImGui::SetNextItemWidth(160);
     if (ImGui::Combo("Corner", &s_cfg.hudCorner, corners, 4)) changed = true;
@@ -421,12 +433,79 @@ bool EnsureBackends(void* hwnd, void* device) {
     return true;
 }
 
+// ------------------------------------------------------------------ text input
+// KHA OS passes window messages to the page, but the game turns keys into text itself and WM_CHAR may never come.
+// So the page's text fields are also fed from the key edges the Input Manager sees, converted with the keyboard layout.
+struct TextEv { uint32_t dik; bool down; };
+CRITICAL_SECTION s_textLock;
+bool s_textLockReady = false;
+std::deque<TextEv> s_textQ;
+bool s_down[256] = {};
+bool s_wmChar = false;                     // WM_CHAR does arrive: then characters are not synthesised
+uint32_t s_repeatKey = 0;
+double s_repeatAt = 0;
+
+ImGuiKey MapDik(uint32_t d) {
+    switch (d) {
+        case 14: return ImGuiKey_Backspace; case 15: return ImGuiKey_Tab; case 28: return ImGuiKey_Enter; case 156: return ImGuiKey_KeypadEnter;
+        case 1: return ImGuiKey_Escape; case 57: return ImGuiKey_Space; case 211: return ImGuiKey_Delete; case 210: return ImGuiKey_Insert;
+        case 199: return ImGuiKey_Home; case 207: return ImGuiKey_End; case 201: return ImGuiKey_PageUp; case 209: return ImGuiKey_PageDown;
+        case 203: return ImGuiKey_LeftArrow; case 205: return ImGuiKey_RightArrow; case 200: return ImGuiKey_UpArrow; case 208: return ImGuiKey_DownArrow;
+        case 30: return ImGuiKey_A; case 46: return ImGuiKey_C; case 47: return ImGuiKey_V; case 45: return ImGuiKey_X; case 21: return ImGuiKey_Y; case 44: return ImGuiKey_Z;
+        default: return ImGuiKey_None;
+    }
+}
+
+void EmitChars(ImGuiIO& io, uint32_t dik, HKL layout) {
+    const bool shift = s_down[42] || s_down[54], ctrl = s_down[29] || s_down[157], alt = s_down[56] || s_down[184];
+    if (ctrl && !alt) return;                                  // shortcuts, not text
+    const UINT scan = dik & 0x7F;
+    UINT vk = MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK_EX, layout);
+    if (!vk) return;
+    BYTE ks[256] = {};
+    if (shift) { ks[VK_SHIFT] = 0x80; ks[VK_LSHIFT] = 0x80; }
+    if (ctrl) ks[VK_CONTROL] = 0x80;
+    if (alt) ks[VK_MENU] = 0x80;
+    if (GetKeyState(VK_CAPITAL) & 1) ks[VK_CAPITAL] = 0x01;
+    wchar_t buf[8] = {};
+    int n = ToUnicodeEx(vk, scan, ks, buf, 8, 0x4 /* do not change the keyboard state */, layout);
+    for (int i = 0; i < n; ++i)
+        if (buf[i] >= 0x20 && buf[i] != 0x7F) io.AddInputCharacterUTF16(buf[i]);
+}
+
+void PumpText(ImGuiIO& io, void* hwnd) {
+    std::deque<TextEv> q;
+    if (s_textLockReady) { EnterCriticalSection(&s_textLock); q.swap(s_textQ); LeaveCriticalSection(&s_textLock); }
+    const HKL layout = GetKeyboardLayout(hwnd ? GetWindowThreadProcessId((HWND)hwnd, nullptr) : 0);
+    const double now = (double)GetTickCount64() / 1000.0;
+    for (const auto& ev : q) {
+        if (ev.dik >= 256) continue;
+        s_down[ev.dik] = ev.down;
+        ImGuiKey k = MapDik(ev.dik);
+        if (k != ImGuiKey_None) io.AddKeyEvent(k, ev.down);
+        io.AddKeyEvent(ImGuiMod_Shift, s_down[42] || s_down[54]);
+        io.AddKeyEvent(ImGuiMod_Ctrl, s_down[29] || s_down[157]);
+        io.AddKeyEvent(ImGuiMod_Alt, s_down[56] || s_down[184]);
+        if (ev.down) {
+            if (!s_wmChar) EmitChars(io, ev.dik, layout);
+            s_repeatKey = ev.dik; s_repeatAt = now + 0.45;
+        } else if (ev.dik == s_repeatKey) {
+            s_repeatKey = 0;
+        }
+    }
+    if (!s_wmChar && s_repeatKey && s_down[s_repeatKey] && now >= s_repeatAt) {  // holding a letter repeats it
+        EmitChars(io, s_repeatKey, layout);
+        s_repeatAt = now + 0.035;
+    }
+}
+
 void FrameBody(void* hwnd, void* device, int w, int h) {
     if (!EnsureContext() || !EnsureBackends(hwnd, device)) { s_failed = true; return; }
     ImGui::SetCurrentContext(s_context);
     ImGui_ImplDX9_NewFrame();
     ImGui_ImplWin32_NewFrame();
     if (w > 0 && h > 0) ImGui::GetIO().DisplaySize = ImVec2((float)w, (float)h);
+    PumpText(ImGui::GetIO(), hwnd);
     ImGui::NewFrame();
     if (s_messageAge < 1e6f) s_messageAge += ImGui::GetIO().DeltaTime;
     bool open = true;
@@ -486,7 +565,14 @@ namespace khaospage {
 bool PageOpen() { return s_open != 0; }
 void Init() {
     if (!s_lockReady) { InitializeCriticalSection(&s_lock); s_lockReady = true; }
+    if (!s_textLockReady) { InitializeCriticalSection(&s_textLock); s_textLockReady = true; }
     cursorfix::SetPageProbe(PageOpen);
+}
+void TextKey(uint32_t dik, bool down) {
+    if (!s_open || !s_textLockReady || dik >= 256) return;
+    EnterCriticalSection(&s_textLock);
+    if (s_textQ.size() < 128) s_textQ.push_back({dik, down});
+    LeaveCriticalSection(&s_textLock);
 }
 void Lock() { if (s_lockReady) EnterCriticalSection(&s_lock); }
 void Unlock() { if (s_lockReady) LeaveCriticalSection(&s_lock); }
@@ -547,6 +633,7 @@ __declspec(dllexport) bool KHAOS_ProcessWndProc(void* hwnd, unsigned int message
         if (Capture(message, wParam, lParam)) result = true;
         else {
             ImGui::SetCurrentContext(s_context);
+            if (message == WM_CHAR && wParam >= 0x20 && !s_wmChar) { s_wmChar = true; }
             ImGui_ImplWin32_WndProcHandler((HWND)hwnd, message, (WPARAM)wParam, (LPARAM)lParam);
             const ImGuiIO& io = ImGui::GetIO();
             switch (message) {

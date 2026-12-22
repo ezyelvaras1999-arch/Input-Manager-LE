@@ -10,6 +10,7 @@
 #include "InputManagerAPI.h"
 #include "D3DHud.h"
 #include "KhaosPage.h"
+#include "MenuWatch.h"
 #include "Win32Hooks.h"
 #include <algorithm>
 #include <deque>
@@ -113,7 +114,8 @@ void SaveSettingsFile(const imshared::Config& c) {
     s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
     IniSection& h = ini.Get("Hud");
     h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("AlwaysVisible", c.hudAlways); h.SetInt("ShowMouse", c.hudShowMouse);
-        h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
+        h.SetInt("HideInMenus", c.hudHideInMenus); h.Set("IgnoreMenus", c.hudIgnoreMenus);
+    h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
     for (int i = 0; i < imshared::Config::kHudRows; ++i) h.Set("Row" + std::to_string(i + 1), c.hudRows[i]);
     ini.Save(g_settingsPath);
 }
@@ -133,13 +135,14 @@ imshared::Config LoadSettingsFile() {
     if (auto* v = s.Find("ConfirmKeys")) snprintf(c.confirmKeys, sizeof(c.confirmKeys), "%s", v->c_str());
     IniSection& h = ini.Get("Hud");
     c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudAlways = h.GetBool("AlwaysVisible", true);
-    c.hudShowMouse = h.GetBool("ShowMouse", true);
+    c.hudShowMouse = h.GetBool("ShowMouse", true); c.hudHideInMenus = h.GetBool("HideInMenus", false);
+    if (auto* v = h.Find("IgnoreMenus")) snprintf(c.hudIgnoreMenus, sizeof(c.hudIgnoreMenus), "%s", v->c_str());
     c.hudCorner = std::min(3, std::max(0, h.GetInt("Corner", 2)));
     c.hudScale = std::min(3.0f, std::max(0.5f, h.GetFloat("Scale", 1.0f)));
     c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
     for (int i = 0; i < imshared::Config::kHudRows; ++i)
         if (auto* v = h.Find("Row" + std::to_string(i + 1))) snprintf(c.hudRows[i], sizeof(c.hudRows[i]), "%s", v->c_str());
-    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1")) SaveSettingsFile(c);  // older file: add the new keys
+    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus")) SaveSettingsFile(c);  // older file: add the new keys
     return c;
 }
 
@@ -196,7 +199,7 @@ void Note(uint32_t key, bool down) {
         PushLine(b);
     }
 }
-void Feed(uint32_t key, bool down) { Note(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
+void Feed(uint32_t key, bool down) { Note(key, down); if (key < 256) khaospage::TextKey(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
 void Pulse(uint32_t key) { double t = w32::Now(); Note(key, true); if (g_hudOn) { HudKey(key, true); HudKey(key, false); } g_engine.Feed(key, true, t); g_engine.Feed(key, false, t); }
 
 uint8_t g_prevKeys[256];
@@ -412,6 +415,13 @@ std::vector<Line> RecentLines() {
 }
 HudSnapshot GetHudSnapshot(float keep) {
     HudSnapshot o;
+    {
+        EnterCriticalSection(&g_cfgLock);
+        const bool hide = g_cfg.hudHideInMenus;
+        char ignore[200]; snprintf(ignore, sizeof(ignore), "%s", g_cfg.hudIgnoreMenus);
+        LeaveCriticalSection(&g_cfgLock);
+        if (hide) o.menuOpen = menuwatch::AnyBlockingMenuOpen(ignore);
+    }
     double now = w32::Now();
     EnterCriticalSection(&g_hudLock);
     o.held = g_held;
@@ -433,6 +443,7 @@ void ShowToast(const std::string& text) {
     LeaveCriticalSection(&g_hudLock);
 }
 bool TypingActive() { return inputgate::Typing(); }
+std::string OpenMenusText() { return menuwatch::OpenMenusText(); }
 void SetTyping(bool on) {
     if (inputgate::Typing() == on) return;
     inputgate::SetTyping(on);
@@ -459,7 +470,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.6.1 ---");
+    w32::Log("--- Input Manager LE 0.7.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {

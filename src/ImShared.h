@@ -14,6 +14,8 @@ struct Config {
     bool hudKeyMonitor = false;
     bool hudAlways = true;             // keep the keyboard drawn while idle (false: only while something is pressed)
     bool hudShowMouse = true;
+    bool hudHideInMenus = false;       // hide the keyboard / mouse monitor while a game menu is open
+    char hudIgnoreMenus[200] = "HUD Menu,Fader Menu,Cursor Menu,Overlay Interaction Menu,Overlay Menu,Top Menu,Kinect Menu,LoadWaitSpinner";
     int hudCorner = 2;                 // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
     float hudScale = 1.0f, hudOpacity = 0.8f, hudFade = 3.0f;
     // Key layout, one text row each: "offset;code[:label[:width]],code..." (codes: DirectInput scan code, mouse 256+n).
@@ -46,11 +48,13 @@ struct HudSnapshot {
     std::vector<ActionEv> actions;  // newest last
     std::vector<Toast> toasts;      // messages on the screen, oldest first
     bool typing = false;            // typing mode is on
+    bool menuOpen = false;          // a game menu (not in the ignore list) is open
 };
 HudSnapshot GetHudSnapshot(float keepSeconds);
 bool HudEnabled();               // the key monitor is switched on
 bool HudNeedsDraw();             // monitor on, or a message / the typing indicator to show
 void ShowToast(const std::string& text);
+std::string OpenMenusText();     // names of the game menus open right now (settings page)
 bool TypingActive();
 void SetTyping(bool on);         // typing mode (shows a message)
 void MonitorTouch();                            // the page calls it while the Monitor tab is visible

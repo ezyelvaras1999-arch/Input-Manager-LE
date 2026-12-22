@@ -134,6 +134,7 @@ std::vector<Row> ParseRows(const imshared::Config& cfg) {
 
 static void DrawMonitor(const imshared::Config& cfg, const imshared::HudSnapshot& snap, float W, float H) {
     if (!cfg.hudKeyMonitor) return;
+    if (cfg.hudHideInMenus && snap.menuOpen) return;  // a game menu is open
     std::vector<Row> rows = ParseRows(cfg);
     if (rows.empty() && !cfg.hudShowMouse) return;
     if (!cfg.hudAlways && snap.held.empty() && snap.presses.empty()) return;

@@ -2,7 +2,7 @@
 
 **Como usar (português): [docs/COMO-USAR.md](docs/COMO-USAR.md).**
 
-**0.6.1:** the overlay hooks the Direct3D functions themselves (the table patch never fired on one setup), the game window search never gives up, and the cursor is also restored from the input thread. **0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
+**0.7.0:** text fields in the KHA OS page are fed from the keys the Input Manager sees (the game does not always give KHA OS `WM_CHAR`); the monitor can hide itself while a game menu is open (`[Hud] HideInMenus`, `IgnoreMenus`); the Present hook draws when EndScene cannot be hooked. **0.6.1:** the overlay hooks the Direct3D functions themselves (the table patch never fired on one setup), the game window search never gives up, and the cursor is also restored from the input thread. **0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
 
 Skyrim **Legendary Edition** (1.9.32.0.8) · SKSE 1.7.3 · 32-bit.
 
