@@ -2,7 +2,7 @@
 
 **Como usar (português): [docs/COMO-USAR.md](docs/COMO-USAR.md).**
 
-**0.7.0:** text fields in the KHA OS page are fed from the keys the Input Manager sees (the game does not always give KHA OS `WM_CHAR`); the monitor can hide itself while a game menu is open (`[Hud] HideInMenus`, `IgnoreMenus`); the Present hook draws when EndScene cannot be hooked. **0.6.1:** the overlay hooks the Direct3D functions themselves (the table patch never fired on one setup), the game window search never gives up, and the cursor is also restored from the input thread. **0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
+**0.8.0:** effect *Send a keyboard key* (gamepad buttons / combos can press keyboard keys for keyboard-only mods; keys are added to DirectInput's state and buffered data). **0.7.1:** every key edge was counted twice (DirectInput reports state and buffered data), which doubled letters typed in the page, and the monitor / Monitor tab entries. **0.7.0:** text fields in the KHA OS page are fed from the keys the Input Manager sees (the game does not always give KHA OS `WM_CHAR`); the monitor can hide itself while a game menu is open (`[Hud] HideInMenus`, `IgnoreMenus`); the Present hook draws when EndScene cannot be hooked. **0.6.1:** the overlay hooks the Direct3D functions themselves (the table patch never fired on one setup), the game window search never gives up, and the cursor is also restored from the input thread. **0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
 
 Skyrim **Legendary Edition** (1.9.32.0.8) · SKSE 1.7.3 · 32-bit.
 
@@ -63,7 +63,7 @@ never reports a menu as open and never blocks the game. (`ReportsOpenToKhaos` fr
 ## Typing mode and effects
 
 Each action has a *When it fires* section (Actions tab) with effects: **Toggle typing mode**, **Typing mode while held**,
-**Toggle key monitor** and **Show a message**. Effects are saved in `Actions.ini` (`EffectCount`, `Effect0Type`, `Effect0Text`).
+**Toggle key monitor**, **Show a message** and **Send a keyboard key**. Effects are saved in `Actions.ini` (`EffectCount`, `Effect0Type`, `Effect0Text`).
 
 **Typing mode** (inspired by the Type Mode mod) makes the hotkeys of other mods (SKSE's Papyrus `OnKeyDown`, other plugins that
 listen to the game's input) stop seeing the keyboard, so you can type in a text field without firing them. The game and KHA OS keep

@@ -7,6 +7,7 @@
 #include "CursorFix.h"
 #include "ImShared.h"
 #include "InputGate.h"
+#include "Inject.h"
 #include "InputManagerAPI.h"
 #include "D3DHud.h"
 #include "KhaosPage.h"
@@ -147,6 +148,14 @@ imshared::Config LoadSettingsFile() {
 }
 
 // ------------------------------------------------------------------ events out
+std::vector<int> g_fxHeld;  // (actionId * 8 + effect index) of "send key, held" effects that are down right now
+bool FxHeld(int slot) { return std::find(g_fxHeld.begin(), g_fxHeld.end(), slot) != g_fxHeld.end(); }
+void FxSetHeld(int slot, bool on) {
+    auto it = std::find(g_fxHeld.begin(), g_fxHeld.end(), slot);
+    if (on && it == g_fxHeld.end()) g_fxHeld.push_back(slot);
+    if (!on && it != g_fxHeld.end()) g_fxHeld.erase(it);
+}
+
 bool HasTypingEffect(const Mapping& m) {
     for (const auto& fx : m.effects)
         if (fx.type == kEffectToggleTyping || fx.type == kEffectTypingWhileHeld) return true;
@@ -155,9 +164,10 @@ bool HasTypingEffect(const Mapping& m) {
 
 // What an action does by itself. Typing-mode effects always run (they are the way out of typing mode);
 // the others stay quiet while typing so letters typed in a text field cannot fire anything.
-void RunEffects(EventKind kind, const Mapping& m) {
+void RunEffects(EventKind kind, int id, const Mapping& m, bool tapBinding) {
     const bool trig = kind == EventKind::Triggered, typing = imshared::TypingActive();
-    for (const auto& fx : m.effects) {
+    for (size_t idx = 0; idx < m.effects.size(); ++idx) {
+        const ActionEffect& fx = m.effects[idx];
         switch (fx.type) {
             case kEffectToggleTyping: if (trig) imshared::SetTyping(!typing); break;
             case kEffectTypingWhileHeld: imshared::SetTyping(trig); break;
@@ -170,18 +180,34 @@ void RunEffects(EventKind kind, const Mapping& m) {
                 }
                 break;
             case kEffectMessage: if (trig && !typing) imshared::ShowToast(fx.text.empty() ? "(empty message)" : fx.text); break;
+            case kEffectSendKey: {
+                if (fx.code <= 0 || fx.code >= 256) break;
+                const int slot = id * 8 + (int)idx;
+                const bool pulse = fx.mode == kSendPulse || tapBinding;  // a tap has no release: always a short press
+                if (trig) {
+                    if (typing || cursorfix::MouseCaptured()) break;     // nothing is sent while typing or while KHA OS is open
+                    if (pulse) inject::Pulse((uint32_t)fx.code, fx.mods, fx.ms);
+                    else if (!FxHeld(slot)) { inject::Press((uint32_t)fx.code, fx.mods); FxSetHeld(slot, true); }
+                    char b[64]; snprintf(b, sizeof(b), "sent key %d%s", fx.code, pulse ? " (pulse)" : "");
+                    PushLine(b);
+                } else if (!pulse && FxHeld(slot)) {
+                    inject::Release((uint32_t)fx.code, fx.mods);
+                    FxSetHeld(slot, false);
+                }
+                break;
+            }
             default: break;
         }
     }
 }
 
-void Dispatch(EventKind kind, int id, const std::string& name) {
+void Dispatch(EventKind kind, int id, const std::string& name, bool tapBinding) {
     char buf[200];
     snprintf(buf, sizeof(buf), "%s: %s", kind == EventKind::Triggered ? "triggered" : "released", name.c_str());
     PushLine(buf);
     Mapping m;
     const bool have = g_engine.GetMapping(id, m);
-    if (have) RunEffects(kind, m);
+    if (have) RunEffects(kind, id, m, tapBinding);
     if (imshared::TypingActive() && !(have && HasTypingEffect(m))) return;  // typing: nothing else reacts
     if (g_cfg.logEvents) w32::Log("event %s (id %d)", buf, id);
     std::vector<IM::EventCallback> cbs;
@@ -199,7 +225,15 @@ void Note(uint32_t key, bool down) {
         PushLine(b);
     }
 }
-void Feed(uint32_t key, bool down) { Note(key, down); if (key < 256) khaospage::TextKey(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
+uint8_t g_edge[512];  // last state seen per key / mouse button: DirectInput reports each edge twice (state + buffered data)
+bool NewEdge(uint32_t key, bool down) {
+    if (key >= 512) return true;
+    const uint8_t v = down ? 1 : 0;
+    if (g_edge[key] == v) return false;
+    g_edge[key] = v;
+    return true;
+}
+void Feed(uint32_t key, bool down) { if (!NewEdge(key, down)) return; Note(key, down); if (key < 256) khaospage::TextKey(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
 void Pulse(uint32_t key) { double t = w32::Now(); Note(key, true); if (g_hudOn) { HudKey(key, true); HudKey(key, false); } g_engine.Feed(key, true, t); g_engine.Feed(key, false, t); }
 
 uint8_t g_prevKeys[256];
@@ -240,6 +274,7 @@ void SaveIfDirty() {
 void OnFrame() {
     double t = w32::Now();
     cursorfix::TickFromInput();
+    inject::Tick();
     g_engine.Tick(t);
     if (t - g_lastSave > 1.0) { g_lastSave = t; SaveIfDirty(); }
     if (t - g_lastDiag > 5.0) {
@@ -447,6 +482,7 @@ std::string OpenMenusText() { return menuwatch::OpenMenusText(); }
 void SetTyping(bool on) {
     if (inputgate::Typing() == on) return;
     inputgate::SetTyping(on);
+    if (on) { inject::ReleaseAll(); g_fxHeld.clear(); }  // typing: nothing stays pressed
     ShowToast(on ? "Typing mode ON" : "Typing mode OFF");
     w32::Log("typing mode %s", on ? "ON" : "OFF");
 }
@@ -470,7 +506,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.7.0 ---");
+    w32::Log("--- Input Manager LE 0.8.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {
@@ -486,6 +522,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     w32::DiCallbacks cb;
     cb.onKeyboardState = OnKeyboardState; cb.onMouseState = OnMouseState; cb.onData = OnData;
     cb.blockMouse = BlockMouse; cb.onFrame = OnFrame;
+    cb.injectKeyboardState = inject::ApplyState; cb.injectKeyboardData = inject::AppendData;
     w32::InstallDirectInputHooks(cb);
     if (HANDLE t = CreateThread(nullptr, 0, XInputInstaller, nullptr, 0, nullptr)) CloseHandle(t);
     khaospage::Init();

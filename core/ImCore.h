@@ -35,10 +35,17 @@ enum EffectType : int {
     kEffectTypingWhileHeld = 2,   // typing mode on while the input is held (Press / Hold actions)
     kEffectToggleMonitor = 3,     // on-screen key monitor on / off
     kEffectMessage = 4,           // message on the screen (text)
+    kEffectSendKey = 5,           // send a keyboard key (with optional Shift / Ctrl / Alt) to the game
 };
+enum SendMode : int { kSendFollow = 0, kSendPulse = 1 };  // follow: held while the input is held; pulse: a short press
+enum SendMods : int { kModShift = 1, kModCtrl = 2, kModAlt = 4 };
 struct ActionEffect {
     int type = kEffectNone;
     std::string text;
+    int code = 0;      // kEffectSendKey: DirectInput scan code of the key to send
+    int mods = 0;      // kEffectSendKey: SendMods bits
+    int mode = kSendFollow;
+    int ms = 80;       // kEffectSendKey, pulse length
 };
 
 struct Mapping {
@@ -60,7 +67,8 @@ struct Listener {
 };
 
 enum class EventKind { Triggered, Released };
-using Sink = std::function<void(EventKind, int actionID, const std::string& name)>;
+// tapBinding: the event comes from a tap (it has no release event afterwards).
+using Sink = std::function<void(EventKind, int actionID, const std::string& name, bool tapBinding)>;
 
 class Engine {
 public:
@@ -120,7 +128,7 @@ private:
         std::string name;
         Mapping map;
     };
-    struct Pending { EventKind kind; int id; std::string name; };
+    struct Pending { EventKind kind; int id; std::string name; bool tap = false; };
 
     void Rebuild();
     bool Cond(uint32_t key, int state, double now, float hold, bool asModifier);

@@ -94,6 +94,27 @@ letra "i" abrir um menu de um mod). Enquanto está ligado, esses mods deixam de 
 por isso o campo de texto funciona. Aparece **TYPING MODE** no ecrã. Para o usar, cria uma ação, dá-lhe o efeito
 *Toggle typing mode* e escolhe a tecla (por exemplo F10).
 
+## 5c. Usar o comando em mods feitos para teclado
+
+No comando há poucos botões, e muitos mods pedem uma tecla do teclado. O efeito **Send a keyboard key** resolve isto: quando uma ação dispara,
+o jogo e os outros mods veem **essa tecla** como se a tivesses carregado. Assim, um combo do comando abre o menu de um mod só de teclado.
+
+Exemplo (comando): cria a ação `Menu do mod X` e põe o botão **Y** em **Press**, com o modificador **LB** em **Hold**. Em *When it fires*
+escolhe *Send a keyboard key*, carrega em *choose the key to send* e carrega na tecla que o mod pede (por exemplo **F5**). Modo **Short press**.
+Agora, **LB + Y** faz o mesmo que carregar F5.
+
+- **While held:** a tecla fica carregada enquanto manténs a ação (para mods que precisam de a manter). **Short press:** um toque curto.
+- **Shift, Ctrl, Alt:** marca as caixas se o mod pede uma combinação (por exemplo Ctrl + F5).
+- Uma ação de **Tap** (por exemplo duplo toque) envia sempre um toque curto.
+- Nada é enviado enquanto o modo de escrita está ligado nem enquanto o KHA OS está aberto.
+- O mod que recebe a tecla não precisa de saber de nada.
+
+**Testar sem comando:** cria uma ação `Teste`, põe a tecla **F8** em **Press**, e o efeito *Send a keyboard key* com **Tab**, *Short press*.
+No jogo, carrega em F8: deve abrir o inventário (ou o menu que o Tab abre). Na aba **Monitor** aparece `sent key 15`.
+
+**Limite que ainda não sei:** o Skyrim pode ignorar o teclado quando está a usar o comando. Se uma tecla enviada funcionar com o teclado
+mas não com o comando ligado, diz-me, porque é o primeiro ponto a resolver. Por agora só se enviam teclas do teclado (não botões do rato).
+
 ## 6. Mouse Mode (precisa de comando)
 
 Usa o comando como rato, por exemplo nos menus do jogo.

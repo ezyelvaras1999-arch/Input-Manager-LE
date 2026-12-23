@@ -27,6 +27,7 @@ HRESULT WINAPI HookState(void* dev, DWORD size, void* out) {
         DevKind k = ClassifyDevice(dev);
         if (k == DevKind::Keyboard && size == 256) {
             if (g_cb.onKeyboardState) g_cb.onKeyboardState((const uint8_t*)out);
+            if (g_cb.injectKeyboardState) g_cb.injectKeyboardState((uint8_t*)out);
             if (g_cb.filterKeyboardState) g_cb.filterKeyboardState((uint8_t*)out);
         } else if (k == DevKind::Mouse) {
             if (g_cb.onMouseState) g_cb.onMouseState((const uint8_t*)out, size);
@@ -37,6 +38,7 @@ HRESULT WINAPI HookState(void* dev, DWORD size, void* out) {
 }
 
 HRESULT WINAPI HookData(void* dev, DWORD objSize, DIDEVICEOBJECTDATA* out, DWORD* count, DWORD flags) {
+    const DWORD capacity = count ? *count : 0;  // in: room for this many events
     HRESULT hr = FindVT(dev)->data(dev, objSize, out, count, flags);
     if (g_cb.onFrame) g_cb.onFrame();
     if (SUCCEEDED(hr) && count) {
@@ -46,6 +48,9 @@ HRESULT WINAPI HookData(void* dev, DWORD objSize, DIDEVICEOBJECTDATA* out, DWORD
         if (k == DevKind::Keyboard && out && !(flags & DIGDD_PEEK) && objSize == sizeof(DIDEVICEOBJECTDATA) &&
             *count != 0xFFFFFFFF && g_cb.filterKeyboardData)
             *count = g_cb.filterKeyboardData(out, *count);
+        if (k == DevKind::Keyboard && out && !(flags & DIGDD_PEEK) && objSize == sizeof(DIDEVICEOBJECTDATA) &&
+            capacity != 0xFFFFFFFF && g_cb.injectKeyboardData)
+            *count = g_cb.injectKeyboardData(out, *count, capacity);
         if (k == DevKind::Mouse && g_cb.blockMouse && g_cb.blockMouse()) *count = 0;
     }
     return hr;

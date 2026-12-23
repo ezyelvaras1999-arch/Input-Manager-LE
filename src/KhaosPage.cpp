@@ -56,8 +56,9 @@ int s_faults = 0;
 
 // ---- page state ----
 int s_selected = -1;
-enum Capture { kNone = 0, kPcMain = 1, kPcMod = 2 };
+enum Capture { kNone = 0, kPcMain = 1, kPcMod = 2, kFxKey = 3 };
 int s_capture = kNone;
+int s_captureFx = -1;  // which effect the key is being chosen for
 char s_newName[96] = "";
 char s_renameBuf[96] = "";
 int s_renameFor = -2;
@@ -77,8 +78,9 @@ const char* kMouse[] = {"Left mouse", "Right mouse", "Middle mouse", "Mouse 4", 
 
 const Named kEffects[] = {
     {"Toggle typing mode", kEffectToggleTyping}, {"Typing mode while held", kEffectTypingWhileHeld},
-    {"Toggle key monitor", kEffectToggleMonitor}, {"Show a message", kEffectMessage}};
-int EffectIndex(int type) { for (int i = 0; i < 4; ++i) if (kEffects[i].value == type) return i; return 0; }
+    {"Toggle key monitor", kEffectToggleMonitor}, {"Show a message", kEffectMessage}, {"Send a keyboard key", kEffectSendKey}};
+constexpr int kEffectCount = 5;
+int EffectIndex(int type) { for (int i = 0; i < kEffectCount; ++i) if (kEffects[i].value == type) return i; return 0; }
 
 int StateIndex(int v) { for (int i = 0; i < 4; ++i) if (kStates[i].value == v) return i; return 0; }
 
@@ -123,6 +125,23 @@ bool Commit(int id, const Mapping& m) {
     if (!e.SetMapping(id, m)) { Say("Could not apply the mapping."); return false; }
     s_message.clear();
     return true;
+}
+
+// Applies a captured key to the selected action; `code` 0 clears.
+void ApplyCapture(int code) {
+    Engine& e = imshared::GetEngine();
+    Mapping m;
+    if (s_capture == kFxKey && code >= 256) return;  // the effect sends keyboard keys only
+    if (s_selected >= 0 && e.GetMapping(s_selected, m)) {
+        if (s_capture == kFxKey) {
+            if (s_captureFx >= 0 && s_captureFx < (int)m.effects.size()) m.effects[(size_t)s_captureFx].code = code;
+        } else {
+            if (s_capture == kPcMain) m.pc.mainKey = (uint32_t)code; else m.pc.modKey = (uint32_t)code;
+            if (s_capture == kPcMain && m.pc.mainKey && m.pc.mainAction == 0) m.pc.mainAction = 4;  // a key without a state would do nothing
+        }
+        Commit(s_selected, m);
+    }
+    s_capture = kNone;
 }
 
 // ------------------------------------------------------------------ pages
@@ -232,7 +251,7 @@ void ActionEditor(int id) {
         const int idx = EffectIndex(m.effects[i].type);
         ImGui::SetNextItemWidth(210);
         if (ImGui::BeginCombo("##fx", kEffects[idx].name)) {
-            for (int j = 0; j < 4; ++j)
+            for (int j = 0; j < kEffectCount; ++j)
                 if (ImGui::Selectable(kEffects[j].name, j == idx)) { m.effects[i].type = kEffects[j].value; changed = true; }
             ImGui::EndCombo();
         }
@@ -243,10 +262,30 @@ void ActionEditor(int id) {
         }
         ImGui::SameLine();
         const bool remove = ImGui::SmallButton("remove");
+        if (m.effects[i].type == kEffectSendKey) {
+            ImGui::Indent(22.0f);
+            ActionEffect& fx = m.effects[i];
+            char label[160];
+            snprintf(label, sizeof(label), "%s##fxkey", (s_capture == kFxKey && s_captureFx == (int)i) ? "press a key..." : (fx.code ? KeyName((uint32_t)fx.code).c_str() : "choose the key to send"));
+            if (ImGui::Button(label, ImVec2(190, 0))) { s_capture = kFxKey; s_captureFx = (int)i; }
+            bool sh = fx.mods & kModShift, ct = fx.mods & kModCtrl, al = fx.mods & kModAlt;
+            ImGui::SameLine(); if (ImGui::Checkbox("Shift", &sh)) { fx.mods = (fx.mods & ~kModShift) | (sh ? kModShift : 0); changed = true; }
+            ImGui::SameLine(); if (ImGui::Checkbox("Ctrl", &ct)) { fx.mods = (fx.mods & ~kModCtrl) | (ct ? kModCtrl : 0); changed = true; }
+            ImGui::SameLine(); if (ImGui::Checkbox("Alt", &al)) { fx.mods = (fx.mods & ~kModAlt) | (al ? kModAlt : 0); changed = true; }
+            const char* modes[] = {"While held", "Short press"};
+            ImGui::SetNextItemWidth(140);
+            if (ImGui::Combo("##fxmode", &fx.mode, modes, 2)) changed = true;
+            if (fx.mode == kSendPulse) {
+                ImGui::SameLine(); ImGui::SetNextItemWidth(160);
+                if (ImGui::SliderInt("ms##fxms", &fx.ms, 40, 600)) changed = true;
+            }
+            ImGui::Unindent(22.0f);
+        }
         ImGui::PopID();
-        if (remove) { m.effects.erase(m.effects.begin() + (long)i); changed = true; break; }
+        if (remove) { m.effects.erase(m.effects.begin() + (long)i); changed = true; if (s_capture == kFxKey) s_capture = kNone; break; }
     }
     if (m.effects.size() < 8 && ImGui::Button("Add effect")) { m.effects.push_back({kEffectToggleTyping, ""}); changed = true; }
+    ImGui::TextDisabled("\"Send a keyboard key\": the game and other mods see that key as if you pressed it. Use it on a gamepad button / combo to reach mods made for the keyboard.");
     ImGui::TextDisabled("Typing mode: other mods' hotkeys stop seeing the keyboard, so you can type in a text field. The game still gets the keys.");
     ImGui::TextDisabled("\"while held\" fits a Press or Hold action. Typing-mode actions keep working while typing; everything else is silenced.");
 
@@ -481,6 +520,10 @@ void PumpText(ImGuiIO& io, void* hwnd) {
     for (const auto& ev : q) {
         if (ev.dik >= 256) continue;
         s_down[ev.dik] = ev.down;
+        if (s_capture != kNone && ev.down) {  // choosing a key: the next key press is the answer (also works when KHA OS sends no WM_KEYDOWN)
+            if (ev.dik == 1) s_capture = kNone; else ApplyCapture(ev.dik == 14 ? 0 : (int)ev.dik);
+            continue;
+        }
         ImGuiKey k = MapDik(ev.dik);
         if (k != ImGuiKey_None) io.AddKeyEvent(k, ev.down);
         io.AddKeyEvent(ImGuiMod_Shift, s_down[42] || s_down[54]);
@@ -548,14 +591,7 @@ bool Capture(unsigned message, std::uintptr_t wParam, std::intptr_t lParam) {
     else if (message == WM_MOUSEWHEEL) code = ((short)HIWORD(wParam) > 0) ? 264 : 265;
     else return message == WM_KEYUP || message == WM_SYSKEYUP || message == WM_CHAR;
 
-    Engine& e = imshared::GetEngine();
-    Mapping m;
-    if (s_selected >= 0 && e.GetMapping(s_selected, m)) {
-        if (s_capture == kPcMain) m.pc.mainKey = (uint32_t)code; else m.pc.modKey = (uint32_t)code;
-        if (s_capture == kPcMain && m.pc.mainKey && m.pc.mainAction == 0) m.pc.mainAction = 4;  // a key without a state would do nothing
-        Commit(s_selected, m);
-    }
-    s_capture = kNone;
+    ApplyCapture(code);
     return true;
 }
 

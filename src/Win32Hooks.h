@@ -136,6 +136,9 @@ struct DiCallbacks {
     void (*onKeyboardState)(const uint8_t* keys256) = nullptr;
     void (*onMouseState)(const uint8_t* state, DWORD size) = nullptr;
     void (*onData)(DevKind kind, const DIDEVICEOBJECTDATA* d, DWORD n) = nullptr;
+    // Keys sent to the game: added to the keyboard's state / buffered data after the readers above have run.
+    void (*injectKeyboardState)(uint8_t* keys256) = nullptr;
+    DWORD (*injectKeyboardData)(DIDEVICEOBJECTDATA* d, DWORD n, DWORD capacity) = nullptr;
     // Return true to hide the mouse from the game right now.
     bool (*blockMouse)() = nullptr;
     // Hide keys from the game (the observers above still see the real state).

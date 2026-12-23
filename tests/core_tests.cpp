@@ -11,7 +11,7 @@ static int failures = 0;
 struct Rec {
     std::vector<std::string> log;
     void attach(Engine& e) {
-        e.SetSink([this](EventKind k, int, const std::string& n) { log.push_back((k == EventKind::Triggered ? "T:" : "R:") + n); });
+        e.SetSink([this](EventKind k, int, const std::string& n, bool) { log.push_back((k == EventKind::Triggered ? "T:" : "R:") + n); });
     }
     int count(const std::string& s) const { int c = 0; for (auto& x : log) if (x == s) ++c; return c; }
 };
@@ -139,6 +139,29 @@ static void api_semantics() {
     CHECK(e.ActionName(0) == "Y");
 }
 
+static void tap_flag_and_sendkey_effect() {
+    Engine e;
+    std::vector<std::pair<std::string, bool>> seen;
+    e.SetSink([&](EventKind k, int, const std::string& n, bool tap) { if (k == EventKind::Triggered) seen.push_back({n, tap}); });
+    int t = e.CreateAction("T"), p = e.CreateAction("P");
+    Mapping m = Pc(A, kTap, 1);
+    m.effects.push_back({kEffectSendKey, "", 33, kModShift | kModCtrl, kSendPulse, 120});
+    e.SetMapping(t, m);
+    e.SetMapping(p, Pc(B, kPress));
+    e.Feed(A, true, 1.0); e.Feed(A, false, 1.05);
+    e.Feed(B, true, 2.0);
+    CHECK(seen.size() == 2);
+    CHECK(seen[0].first == "T" && seen[0].second);       // a tap has no release event: the host must pulse
+    CHECK(seen[1].first == "P" && !seen[1].second);
+    const std::string path = "/tmp/im_sendkey_test.ini";
+    SaveActions(e, path);
+    Engine e2; CHECK(LoadActions(e2, path));
+    Mapping r; CHECK(e2.GetMapping(e2.FindAction("T"), r));
+    CHECK(r.effects.size() == 1);
+    CHECK(r.effects[0].type == kEffectSendKey && r.effects[0].code == 33 && r.effects[0].mods == (kModShift | kModCtrl));
+    CHECK(r.effects[0].mode == kSendPulse && r.effects[0].ms == 120);
+}
+
 static void effects_roundtrip() {
     const std::string path = "/tmp/im_effects_test.ini";
     {
@@ -178,7 +201,7 @@ static void persistence_roundtrip() {
 int main() {
     press_fires_on_down(); hold_needs_time(); hold_released_early(); combo_press_with_held_modifier();
     single_tap(); long_press_is_not_tap(); double_tap(); double_tap_too_slow(); single_vs_double_on_same_key();
-    tap_with_held_anchor(); custom_timings(); gamepad_mapping_independent(); api_semantics(); persistence_roundtrip(); effects_roundtrip();
+    tap_with_held_anchor(); custom_timings(); gamepad_mapping_independent(); api_semantics(); persistence_roundtrip(); effects_roundtrip(); tap_flag_and_sendkey_effect();
     std::printf(failures ? "%d FAILED\n" : "all tests passed\n", failures);
     return failures ? 1 : 0;
 }

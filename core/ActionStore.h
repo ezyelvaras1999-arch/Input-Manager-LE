@@ -25,6 +25,10 @@ inline void SaveActions(Engine& e, const std::string& path) {
         for (size_t k = 0; k < m.effects.size(); ++k) {
             s.SetInt("Effect" + std::to_string(k) + "Type", m.effects[k].type);
             s.Set("Effect" + std::to_string(k) + "Text", m.effects[k].text);
+            s.SetInt("Effect" + std::to_string(k) + "Code", m.effects[k].code);
+            s.SetInt("Effect" + std::to_string(k) + "Mods", m.effects[k].mods);
+            s.SetInt("Effect" + std::to_string(k) + "Mode", m.effects[k].mode);
+            s.SetInt("Effect" + std::to_string(k) + "Ms", m.effects[k].ms);
         }
     }
     ini.Save(path);
@@ -53,6 +57,10 @@ inline bool LoadActions(Engine& e, const std::string& path) {
             ActionEffect fx;
             fx.type = s.GetInt("Effect" + std::to_string(k) + "Type", 0);
             if (auto* t = s.Find("Effect" + std::to_string(k) + "Text")) fx.text = *t;
+            fx.code = s.GetInt("Effect" + std::to_string(k) + "Code", 0);
+            fx.mods = s.GetInt("Effect" + std::to_string(k) + "Mods", 0);
+            fx.mode = s.GetInt("Effect" + std::to_string(k) + "Mode", kSendFollow);
+            fx.ms = s.GetInt("Effect" + std::to_string(k) + "Ms", 80);
             if (fx.type != kEffectNone) m.effects.push_back(fx);
         }
         e.SetMapping(id, m);

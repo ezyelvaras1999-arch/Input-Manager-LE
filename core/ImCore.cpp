@@ -178,7 +178,7 @@ bool Engine::Cond(uint32_t key, int state, double now, float hold, bool asMod) {
 }
 
 void Engine::Fire(Binding& b, double, std::vector<Pending>& out) {
-    out.push_back({EventKind::Triggered, b.actionId, actions_[b.actionId].name});
+    out.push_back({EventKind::Triggered, b.actionId, actions_[b.actionId].name, b.isTap()});
 }
 
 void Engine::EvalNonTap(uint32_t id, double now, std::vector<Pending>& out) {
@@ -269,7 +269,7 @@ void Engine::Feed(uint32_t key, bool down, double now) {
         }
         sink = sink_;
     }
-    if (sink) for (auto& p : out) sink(p.kind, p.id, p.name);
+    if (sink) for (auto& p : out) sink(p.kind, p.id, p.name, p.tap);
 }
 
 void Engine::Tick(double now) {
@@ -286,7 +286,7 @@ void Engine::Tick(double now) {
         }
         sink = sink_;
     }
-    if (sink) for (auto& p : out) sink(p.kind, p.id, p.name);
+    if (sink) for (auto& p : out) sink(p.kind, p.id, p.name, p.tap);
 }
 
 void Engine::ResetInputs() {
