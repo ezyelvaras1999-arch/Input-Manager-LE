@@ -115,7 +115,7 @@ void SaveSettingsFile(const imshared::Config& c) {
     s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
     IniSection& h = ini.Get("Hud");
     h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("AlwaysVisible", c.hudAlways); h.SetInt("ShowMouse", c.hudShowMouse);
-        h.SetInt("HideInMenus", c.hudHideInMenus); h.Set("IgnoreMenus", c.hudIgnoreMenus);
+        h.SetInt("HideInMenus", c.hudHideInMenus); h.Set("HideMenus", c.hudHideMenus);
     h.SetInt("Corner", c.hudCorner); h.SetFloat("Scale", c.hudScale); h.SetFloat("Opacity", c.hudOpacity);
     for (int i = 0; i < imshared::Config::kHudRows; ++i) h.Set("Row" + std::to_string(i + 1), c.hudRows[i]);
     ini.Save(g_settingsPath);
@@ -137,13 +137,13 @@ imshared::Config LoadSettingsFile() {
     IniSection& h = ini.Get("Hud");
     c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudAlways = h.GetBool("AlwaysVisible", true);
     c.hudShowMouse = h.GetBool("ShowMouse", true); c.hudHideInMenus = h.GetBool("HideInMenus", false);
-    if (auto* v = h.Find("IgnoreMenus")) snprintf(c.hudIgnoreMenus, sizeof(c.hudIgnoreMenus), "%s", v->c_str());
+    if (auto* v = h.Find("HideMenus")) snprintf(c.hudHideMenus, sizeof(c.hudHideMenus), "%s", v->c_str());  // (older files had IgnoreMenus: replaced)
     c.hudCorner = std::min(3, std::max(0, h.GetInt("Corner", 2)));
     c.hudScale = std::min(3.0f, std::max(0.5f, h.GetFloat("Scale", 1.0f)));
     c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
     for (int i = 0; i < imshared::Config::kHudRows; ++i)
         if (auto* v = h.Find("Row" + std::to_string(i + 1))) snprintf(c.hudRows[i], sizeof(c.hudRows[i]), "%s", v->c_str());
-    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus")) SaveSettingsFile(c);  // older file: add the new keys
+    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus")) SaveSettingsFile(c);  // older file: add the new keys
     return c;
 }
 
@@ -453,7 +453,7 @@ HudSnapshot GetHudSnapshot(float keep) {
     {
         EnterCriticalSection(&g_cfgLock);
         const bool hide = g_cfg.hudHideInMenus;
-        char ignore[200]; snprintf(ignore, sizeof(ignore), "%s", g_cfg.hudIgnoreMenus);
+        char ignore[400]; snprintf(ignore, sizeof(ignore), "%s", g_cfg.hudHideMenus);
         LeaveCriticalSection(&g_cfgLock);
         if (hide) o.menuOpen = menuwatch::AnyBlockingMenuOpen(ignore);
     }
@@ -506,7 +506,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.8.0 ---");
+    w32::Log("--- Input Manager LE 0.8.1 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {

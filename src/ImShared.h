@@ -15,7 +15,7 @@ struct Config {
     bool hudAlways = true;             // keep the keyboard drawn while idle (false: only while something is pressed)
     bool hudShowMouse = true;
     bool hudHideInMenus = false;       // hide the keyboard / mouse monitor while a game menu is open
-    char hudIgnoreMenus[200] = "HUD Menu,Fader Menu,Cursor Menu,Overlay Interaction Menu,Overlay Menu,Top Menu,Kinect Menu,LoadWaitSpinner";
+    char hudHideMenus[400] = "Cursor Menu,InventoryMenu,MagicMenu,MapMenu,Journal Menu,StatsMenu,TweenMenu,ContainerMenu,BarterMenu,GiftMenu,Dialogue Menu,Lockpicking Menu,Book Menu,Console,MessageBoxMenu,Sleep/Wait Menu,Crafting Menu,Training Menu,RaceSex Menu,Main Menu,Credits Menu,LevelUp Menu,Quantity Menu,FavoritesMenu,Tutorial Menu";  // the game menus that hide the monitor (an open menu in this list counts)
     int hudCorner = 2;                 // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
     float hudScale = 1.0f, hudOpacity = 0.8f, hudFade = 3.0f;
     // Key layout, one text row each: "offset;code[:label[:width]],code..." (codes: DirectInput scan code, mouse 256+n).

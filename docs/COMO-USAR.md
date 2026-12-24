@@ -20,7 +20,7 @@ O pacote traz quatro coisas:
 | **Rato único e bloqueio no KHA OS** | Um só cursor, e o jogo não reage ao KHA OS | Não |
 
 **Importante:** uma ação sozinha não faz nada no jogo. Só tem efeito quando **outro mod** (um plugin nativo que use a API do Input Manager)
-a escuta. Para ver uma ação a disparar, usa a aba **Monitor** (passo 4).
+a escuta. Para ver uma ação a disparar, liga `LogEvents=1` em `Settings.ini` e olha para o `InputManager.log` (passo 4).
 
 ## 2. Instalar
 
@@ -29,11 +29,10 @@ Sem o KHA OS o resto funciona, mas as ações têm de ser editadas à mão em `A
 
 ## 3. Abrir a página
 
-Abre o hub do KHA OS (a tecla que o abre nas tuas definições do KHA OS) e escolhe **Input Manager LE**. Tem quatro abas:
+Abre o hub do KHA OS (a tecla que o abre nas tuas definições do KHA OS) e escolhe **Input Manager LE**. Tem três abas:
 
 - **Actions**: as ações e as suas teclas.
 - **Settings**: tempos, bloqueios e monitor de teclas.
-- **Monitor**: mostra o código de cada tecla que carregas e as ações que disparam.
 - **About**: contadores de estado.
 
 Tudo o que mudas na página fica gravado logo.
@@ -43,8 +42,8 @@ Tudo o que mudas na página fica gravado logo.
 1. Em **Actions**, escreve um nome (por exemplo `Teste`) e carrega em **Add action**.
 2. À direita, em **Keyboard and mouse**, carrega no botão **Key** (diz *none*) e depois numa tecla, por exemplo **G**.
    O estado passa a **Press**.
-3. Abre a aba **Monitor** e carrega na tecla **G** com o jogo em foco: aparece `triggered: Teste` quando carregas e
-   `released: Teste` quando largas.
+3. Liga `LogEvents=1` em `SKSE/Plugins/InputManager/Settings.ini`, carrega na tecla **G** e abre o `InputManager.log`: aparece
+   `event triggered: Teste` quando carregas e `released: Teste` quando largas.
 
 Se isto funciona, o Input Manager está a ver as tuas teclas e os mods podem usá-las.
 
@@ -110,7 +109,7 @@ Agora, **LB + Y** faz o mesmo que carregar F5.
 - O mod que recebe a tecla não precisa de saber de nada.
 
 **Testar sem comando:** cria uma ação `Teste`, põe a tecla **F8** em **Press**, e o efeito *Send a keyboard key* com **Tab**, *Short press*.
-No jogo, carrega em F8: deve abrir o inventário (ou o menu que o Tab abre). Na aba **Monitor** aparece `sent key 15`.
+No jogo, carrega em F8: deve abrir o inventário (ou o menu que o Tab abre). Com `LogEvents=1` em `Settings.ini` o `InputManager.log` regista o envio.
 
 **Limite que ainda não sei:** o Skyrim pode ignorar o teclado quando está a usar o comando. Se uma tecla enviada funcionar com o teclado
 mas não com o comando ligado, diz-me, porque é o primeiro ponto a resolver. Por agora só se enviam teclas do teclado (não botões do rato).
@@ -157,13 +156,14 @@ e as teclas acendem quando as carregas. Não depende do KHA OS nem bloqueia o jo
   Row2=0;15:TAB:1.4,16:Q,17:W,18:E
   ```
 
-  O **código** de qualquer tecla aparece na aba **Monitor** quando a carregas. O nome e a largura são opcionais.
+  O **código** de qualquer tecla aparece em **Settings**, na linha *Last key you pressed*, quando a carregas. O nome e a largura são opcionais.
   O rato é `256` (esquerdo), `257` (direito), `258` (meio), `259` e `260` (laterais).
 - **Reset key layout** volta à disposição por defeito.
 - **Esconder nos menus:** marca *Hide the keyboard / mouse while a game menu is open* e o teclado e o rato deixam de aparecer quando há um menu
   do jogo aberto (inventário, mapa, diálogo...). Os avisos e o letreiro TYPING MODE continuam a aparecer. A página mostra os menus abertos nesse
-  momento. Os menus que estão sempre abertos durante o jogo (HUD Menu e outros) estão numa lista de **menus que não contam**; se algum
-  esconder o monitor sem razão, acrescenta o nome à lista. O `InputManager.log` regista os menus abertos (`MenuWatch: open menus [...]`).
+  momento. Só os menus que estão na lista **Menus that hide it** escondem o monitor (inventário, mapa, diário, diálogo... e o *Cursor Menu*, que só
+  existe com um menu aberto). Os mods deixam menus sempre abertos, por isso a lista diz o que conta, e não o que ignorar. Se um menu de um mod
+  devia esconder o monitor, acrescenta o nome dele (aparece em *Open game menus right now* e no log). O `InputManager.log` regista os menus abertos (`MenuWatch: open menus [...]`).
 
 ## 8. Cursor único e bloqueio no KHA OS
 

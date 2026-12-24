@@ -364,12 +364,12 @@ void PageSettings() {
     changed |= ImGui::Checkbox("Hide the keyboard / mouse while a game menu is open", &s_cfg.hudHideInMenus);
     if (s_cfg.hudHideInMenus) {
         ImGui::SetNextItemWidth(430);
-        ImGui::InputText("Menus that do not count##ignoremenus", s_cfg.hudIgnoreMenus, sizeof(s_cfg.hudIgnoreMenus));
+        ImGui::InputText("Menus that hide it##hidemenus", s_cfg.hudHideMenus, sizeof(s_cfg.hudHideMenus));
         if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
-        menuwatch::AnyBlockingMenuOpen(s_cfg.hudIgnoreMenus);
+        menuwatch::AnyBlockingMenuOpen(s_cfg.hudHideMenus);
         const std::string open = imshared::OpenMenusText();
         ImGui::TextDisabled("Open game menus right now: %s", open.empty() ? "(none)" : open.c_str());
-        ImGui::TextDisabled("Menus that are always open in play (HUD Menu, ...) are in the list so they do not hide the monitor. Add any other name that does.");
+        ImGui::TextDisabled("Only the menus named in the list hide the monitor (mods keep some menus open all the time, so those are not counted). Add the name of any other menu that should.");
     }
     const char* corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
     ImGui::SetNextItemWidth(160);
@@ -386,6 +386,14 @@ void PageSettings() {
         ImGui::InputText(id, s_cfg.hudRows[i], sizeof(s_cfg.hudRows[i]));
         if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
     }
+    {   // finding the code of a key (for the rows above and the key lists below)
+        imshared::MonitorTouch();
+        unsigned code = 0; bool have = false;
+        auto lines = imshared::RecentLines();
+        for (size_t i = lines.size(); i-- > 0 && !have;) have = sscanf(lines[i].text.c_str(), "input %u", &code) == 1;
+        if (have) ImGui::TextDisabled("Last key you pressed: code %u (%s)", code, KeyName(code).c_str());
+        else ImGui::TextDisabled("Press any key to see its code here.");
+    }
     if (ImGui::Button("Reset key layout")) { for (int i = 0; i < imshared::Config::kHudRows; ++i) s_cfg.ResetRow(i); changed = true; }
     ImGui::TextDisabled("The monitor draws itself in the game; it does not depend on KHA OS and never blocks the game.");
 
@@ -398,22 +406,6 @@ void PageSettings() {
     changed |= ImGui::Checkbox("Write every action event to InputManager.log", &s_cfg.logEvents);
 
     if (changed) imshared::SetConfig(s_cfg);
-}
-
-void PageMonitor() {
-    imshared::MonitorTouch();
-    ImGui::TextDisabled("Press keys, mouse buttons or gamepad buttons: the codes appear here (the number is what Actions.ini stores).");
-    ImGui::TextDisabled("Action events (triggered / released) appear too. Newest first.");
-    ImGui::Separator();
-    auto lines = imshared::RecentLines();
-    ImGui::BeginChild("monitor", ImVec2(0, 0), false);
-    for (size_t i = lines.size(); i-- > 0;) {
-        const std::string& t = lines[i].text;
-        unsigned code = 0;
-        if (sscanf(t.c_str(), "input %u", &code) == 1) ImGui::Text("%5.1fs  %-8u %s", lines[i].age, code, KeyName(code).c_str());
-        else ImGui::Text("%5.1fs  %s", lines[i].age, t.c_str());
-    }
-    ImGui::EndChild();
 }
 
 void PageAbout() {
@@ -438,7 +430,6 @@ void DrawWindow(bool* open) {
         if (ImGui::BeginTabBar("im_pages")) {
             if (ImGui::BeginTabItem("Actions"))  { PageActions();  ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Settings")) { PageSettings(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Monitor"))  { PageMonitor();  ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("About"))    { PageAbout();    ImGui::EndTabItem(); }
             ImGui::EndTabBar();
         }

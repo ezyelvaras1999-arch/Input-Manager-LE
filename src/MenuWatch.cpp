@@ -47,7 +47,7 @@ bool g_blocking = false, g_warned = false;
 std::string g_text, g_lastLogged;
 }  // namespace
 
-bool AnyBlockingMenuOpen(const char* ignoreCsv) {
+bool AnyBlockingMenuOpen(const char* countCsv) {
     const double now = w32::Now();
     if (now < g_next) return g_blocking;
     g_next = now + 0.1;
@@ -57,13 +57,13 @@ bool AnyBlockingMenuOpen(const char* ignoreCsv) {
         g_blocking = false; g_text.clear();
         return false;
     }
-    std::vector<std::string> ignore;
-    std::string csv = ignoreCsv ? ignoreCsv : "";
+    std::vector<std::string> counts;
+    std::string csv = countCsv ? countCsv : "";
     for (size_t i = 0; i <= csv.size();) {
         size_t j = csv.find(',', i);
         if (j == std::string::npos) j = csv.size();
         std::string t = Trim(csv.substr(i, j - i));
-        if (!t.empty()) ignore.push_back(Lower(t));
+        if (!t.empty()) counts.push_back(Lower(t));
         i = j + 1;
     }
     bool blocking = false;
@@ -71,9 +71,7 @@ bool AnyBlockingMenuOpen(const char* ignoreCsv) {
     for (auto& n : open) {
         if (!text.empty()) text += ", ";
         text += n;
-        bool ign = false;
-        for (auto& g : ignore) if (Lower(n) == g) ign = true;
-        if (!ign) blocking = true;
+        for (auto& g : counts) if (Lower(n) == g) blocking = true;
     }
     g_blocking = blocking; g_text = text;
     if (text != g_lastLogged) {  // so the log shows which menus the game really has open
