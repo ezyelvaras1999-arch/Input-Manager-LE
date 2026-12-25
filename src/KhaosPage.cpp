@@ -16,6 +16,7 @@
 #include "HudView.h"
 #include "InputGate.h"
 #include "MenuWatch.h"
+#include "VKeyboard.h"
 #include "KhaosPage.h"
 #include "imgui.h"
 #include "backends/imgui_impl_dx9.h"
@@ -78,8 +79,9 @@ const char* kMouse[] = {"Left mouse", "Right mouse", "Middle mouse", "Mouse 4", 
 
 const Named kEffects[] = {
     {"Toggle typing mode", kEffectToggleTyping}, {"Typing mode while held", kEffectTypingWhileHeld},
-    {"Toggle key monitor", kEffectToggleMonitor}, {"Show a message", kEffectMessage}, {"Send a keyboard key", kEffectSendKey}};
-constexpr int kEffectCount = 5;
+    {"Toggle key monitor", kEffectToggleMonitor}, {"Show a message", kEffectMessage}, {"Send a keyboard key", kEffectSendKey},
+    {"Toggle virtual keyboard", kEffectToggleKeyboard}};
+constexpr int kEffectCount = 6;
 int EffectIndex(int type) { for (int i = 0; i < kEffectCount; ++i) if (kEffects[i].value == type) return i; return 0; }
 
 int StateIndex(int v) { for (int i = 0; i < 4; ++i) if (kStates[i].value == v) return i; return 0; }
@@ -276,8 +278,11 @@ void ActionEditor(int id) {
             ImGui::SetNextItemWidth(140);
             if (ImGui::Combo("##fxmode", &fx.mode, modes, 2)) changed = true;
             if (fx.mode == kSendPulse) {
-                ImGui::SameLine(); ImGui::SetNextItemWidth(160);
+                ImGui::SameLine(); ImGui::SetNextItemWidth(150);
                 if (ImGui::SliderInt("ms##fxms", &fx.ms, 40, 600)) changed = true;
+                ImGui::SetNextItemWidth(150);
+                if (ImGui::SliderInt("wait before (ms)##fxdelay", &fx.delay, 0, 2000)) changed = true;
+                ImGui::TextDisabled("Several \"Send a keyboard key\" effects with different waits make a short key sequence.");
             }
             ImGui::Unindent(22.0f);
         }
@@ -286,6 +291,7 @@ void ActionEditor(int id) {
     }
     if (m.effects.size() < 8 && ImGui::Button("Add effect")) { m.effects.push_back({kEffectToggleTyping, ""}); changed = true; }
     ImGui::TextDisabled("\"Send a keyboard key\": the game and other mods see that key as if you pressed it. Use it on a gamepad button / combo to reach mods made for the keyboard.");
+    ImGui::TextDisabled("\"Toggle virtual keyboard\": opens the on-screen keyboard (mouse or gamepad) to type into the game's text fields.");
     ImGui::TextDisabled("Typing mode: other mods' hotkeys stop seeing the keyboard, so you can type in a text field. The game still gets the keys.");
     ImGui::TextDisabled("\"while held\" fits a Press or Hold action. Typing-mode actions keep working while typing; everything else is silenced.");
 
@@ -396,6 +402,16 @@ void PageSettings() {
     }
     if (ImGui::Button("Reset key layout")) { for (int i = 0; i < imshared::Config::kHudRows; ++i) s_cfg.ResetRow(i); changed = true; }
     ImGui::TextDisabled("The monitor draws itself in the game; it does not depend on KHA OS and never blocks the game.");
+
+    Section("Virtual keyboard");
+    ImGui::TextWrapped("An on-screen keyboard to type into the game's text fields. Open it with an action that has the effect \"Toggle virtual keyboard\" (Actions tab). With the mouse: click the keys. With the gamepad: D-pad or left stick to choose, A types, B backspace, X space, Y shift, LB / RB move the text cursor, LT caps, RT delete, Start enter, Back closes.");
+    ImGui::SliderFloat("Keyboard size", &s_cfg.vkScale, 0.5f, 2.5f, "%.2f", ImGuiSliderFlags_NoInput);
+    if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
+    const char* vkModes[] = {"Keyboard keys (default)", "Keys + characters sent to the window", "Characters sent to the window"};
+    ImGui::SetNextItemWidth(330);
+    if (ImGui::Combo("How it types", &s_cfg.vkTextMode, vkModes, 3)) changed = true;
+    ImGui::TextDisabled("If nothing is typed in a text field, try the second option.");
+    if (ImGui::Button(vk::IsOpen() ? "Close the virtual keyboard" : "Open the virtual keyboard now")) vk::Toggle();
 
     Section("Typing mode");
     ImGui::TextWrapped("While typing mode is on, the hotkeys of other mods (Papyrus OnKeyDown and plugins' own) stop seeing the keyboard, and Input Manager actions stay quiet except the typing-mode ones. The game and KHA OS still get every key, so text fields work. A \"TYPING MODE\" label shows on the screen.");

@@ -145,7 +145,7 @@ static void tap_flag_and_sendkey_effect() {
     e.SetSink([&](EventKind k, int, const std::string& n, bool tap) { if (k == EventKind::Triggered) seen.push_back({n, tap}); });
     int t = e.CreateAction("T"), p = e.CreateAction("P");
     Mapping m = Pc(A, kTap, 1);
-    m.effects.push_back({kEffectSendKey, "", 33, kModShift | kModCtrl, kSendPulse, 120});
+    m.effects.push_back({kEffectSendKey, "", 33, kModShift | kModCtrl, kSendPulse, 120, 250});
     e.SetMapping(t, m);
     e.SetMapping(p, Pc(B, kPress));
     e.Feed(A, true, 1.0); e.Feed(A, false, 1.05);
@@ -159,7 +159,7 @@ static void tap_flag_and_sendkey_effect() {
     Mapping r; CHECK(e2.GetMapping(e2.FindAction("T"), r));
     CHECK(r.effects.size() == 1);
     CHECK(r.effects[0].type == kEffectSendKey && r.effects[0].code == 33 && r.effects[0].mods == (kModShift | kModCtrl));
-    CHECK(r.effects[0].mode == kSendPulse && r.effects[0].ms == 120);
+    CHECK(r.effects[0].mode == kSendPulse && r.effects[0].ms == 120 && r.effects[0].delay == 250);
 }
 
 static void effects_roundtrip() {

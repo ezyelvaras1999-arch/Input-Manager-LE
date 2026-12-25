@@ -12,6 +12,8 @@ double g_since[256];        // when the key went down (stuck-key safety)
 long g_polls = 0, g_sent = 0;
 struct Due { uint32_t dik; int mods; double at; long pollAtPress; };
 std::vector<Due> g_due;
+struct Later { uint32_t dik; int mods; int ms; double at; };
+std::vector<Later> g_later;
 
 void EnsureLock() {
     if (!g_ready) { InitializeCriticalSection(&g_lock); g_ready = true; }
@@ -45,15 +47,28 @@ void Pulse(uint32_t dik, int mods, int ms) {
     g_due.push_back({dik, mods, w32::Now() + std::max(40, std::min(ms, 2000)) / 1000.0, g_polls});
     LeaveCriticalSection(&g_lock);
 }
+void PulseDelayed(uint32_t dik, int mods, int ms, int delayMs) {
+    EnsureLock(); EnterCriticalSection(&g_lock);
+    g_later.push_back({dik, mods, ms, w32::Now() + std::max(0, delayMs) / 1000.0});
+    LeaveCriticalSection(&g_lock);
+}
 void ReleaseAll() {
     EnsureLock(); EnterCriticalSection(&g_lock);
     memset(g_ref, 0, sizeof(g_ref));
     g_due.clear();
+    g_later.clear();
     LeaveCriticalSection(&g_lock);
 }
 void Tick() {
     EnsureLock(); EnterCriticalSection(&g_lock);
     const double now = w32::Now();
+    for (size_t i = 0; i < g_later.size();) {  // delayed sends (macros) start now
+        if (now >= g_later[i].at) {
+            Later l = g_later[i]; g_later.erase(g_later.begin() + (long)i);
+            HoldCombo(l.dik, l.mods, +1); ++g_sent;
+            g_due.push_back({l.dik, l.mods, now + std::max(40, std::min(l.ms, 2000)) / 1000.0, g_polls});
+        } else ++i;
+    }
     for (size_t i = 0; i < g_due.size();) {
         // a pulse ends only after the game has polled the keyboard at least twice with the key down
         if (now >= g_due[i].at && g_polls - g_due[i].pollAtPress >= 2) { HoldCombo(g_due[i].dik, g_due[i].mods, -1); g_due.erase(g_due.begin() + (long)i); }

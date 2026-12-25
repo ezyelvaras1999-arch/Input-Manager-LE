@@ -93,6 +93,34 @@ letra "i" abrir um menu de um mod). Enquanto está ligado, esses mods deixam de 
 por isso o campo de texto funciona. Aparece **TYPING MODE** no ecrã. Para o usar, cria uma ação, dá-lhe o efeito
 *Toggle typing mode* e escolhe a tecla (por exemplo F10).
 
+## 5d. Teclado virtual (escrever com o rato ou com o comando)
+
+Um teclado no ecrã para escrever nos campos de texto do jogo (nome da personagem, caixas de texto de mods...).
+
+**Abrir:** cria uma ação, escolhe a tecla ou o botão que quiseres, e em *When it fires* põe o efeito **Toggle virtual keyboard**.
+Também há um botão *Open the virtual keyboard now* em **Settings**. Primeiro abre o campo de texto no jogo e depois abre o teclado.
+
+**Com o rato:** clica nas teclas. Backspace, setas, Delete e Espaço repetem se manténs o rato carregado.
+**Com o comando:** D-pad ou stick esquerdo escolhem a tecla (a tecla escolhida tem contorno dourado) e:
+
+| Botão | O que faz |
+|---|---|
+| **A** | escreve a tecla escolhida |
+| **B** | Backspace |
+| **X** | Espaço |
+| **Y** | Shift (só para a próxima tecla) |
+| **LB / RB** | mover o cursor do texto para a esquerda / direita |
+| **LT** | Caps Lock |
+| **RT** | Delete |
+| **Start** | Enter |
+| **Back** | fechar |
+
+As letras mostradas seguem o **teu** layout de teclado (se tens `ç` ou acentos, aparecem).
+Enquanto está aberto, o jogo não recebe o rato nem o comando, e os atalhos de outros mods ficam calados (aparece TYPING MODE).
+
+**Se nada for escrito no campo de texto:** em **Settings**, *How it types*, escolhe *Keys + characters sent to the window*
+(ou *Characters sent to the window*). O padrão envia teclas do teclado, como o envio de teclas da secção 5c.
+
 ## 5c. Usar o comando em mods feitos para teclado
 
 No comando há poucos botões, e muitos mods pedem uma tecla do teclado. O efeito **Send a keyboard key** resolve isto: quando uma ação dispara,
@@ -105,6 +133,8 @@ Agora, **LB + Y** faz o mesmo que carregar F5.
 - **While held:** a tecla fica carregada enquanto manténs a ação (para mods que precisam de a manter). **Short press:** um toque curto.
 - **Shift, Ctrl, Alt:** marca as caixas se o mod pede uma combinação (por exemplo Ctrl + F5).
 - Uma ação de **Tap** (por exemplo duplo toque) envia sempre um toque curto.
+- **Sequências:** junta vários efeitos *Send a keyboard key* na mesma ação, em *Short press*, e dá a cada um um **wait before (ms)**
+  diferente: as teclas saem uma a seguir à outra (por exemplo F5, e 300 ms depois G).
 - Nada é enviado enquanto o modo de escrita está ligado nem enquanto o KHA OS está aberto.
 - O mod que recebe a tecla não precisa de saber de nada.
 

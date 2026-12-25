@@ -8,6 +8,7 @@
 #include "ImShared.h"
 #include "InputGate.h"
 #include "Inject.h"
+#include "VKeyboard.h"
 #include "InputManagerAPI.h"
 #include "D3DHud.h"
 #include "KhaosPage.h"
@@ -102,6 +103,7 @@ void Apply(const imshared::Config& c) {  // g_cfgLock held by the caller
     inputgate::Config gc;
     gc.blockKey = g_blockKey; gc.blockMouse = c.blockMouse; gc.blockPadNav = c.blockPadNav; gc.blockPadConfirm = c.blockPadConfirm;
     gc.captured = [] { return cursorfix::MouseCaptured(); };
+    gc.keysCaptured = [] { return cursorfix::HubOnlyCaptured(); };
     inputgate::Update(gc);
 }
 
@@ -113,6 +115,8 @@ void SaveSettingsFile(const imshared::Config& c) {
     s.SetInt("BlockMouse", c.blockMouse); s.SetInt("BlockNavigationKeys", c.blockNavKeys); s.SetInt("BlockConfirmKeys", c.blockConfirmKeys);
     s.Set("NavigationKeys", c.navKeys); s.Set("ConfirmKeys", c.confirmKeys);
     s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
+    IniSection& v = ini.Get("VirtualKeyboard");
+    v.SetFloat("Scale", c.vkScale); v.SetInt("TextMode", c.vkTextMode);
     IniSection& h = ini.Get("Hud");
     h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("AlwaysVisible", c.hudAlways); h.SetInt("ShowMouse", c.hudShowMouse);
         h.SetInt("HideInMenus", c.hudHideInMenus); h.Set("HideMenus", c.hudHideMenus);
@@ -134,6 +138,8 @@ imshared::Config LoadSettingsFile() {
     c.blockPadNav = s.GetBool("BlockPadNavigation", true); c.blockPadConfirm = s.GetBool("BlockPadConfirm", true);
     if (auto* v = s.Find("NavigationKeys")) snprintf(c.navKeys, sizeof(c.navKeys), "%s", v->c_str());
     if (auto* v = s.Find("ConfirmKeys")) snprintf(c.confirmKeys, sizeof(c.confirmKeys), "%s", v->c_str());
+    IniSection& v = ini.Get("VirtualKeyboard");
+    c.vkScale = std::min(3.0f, std::max(0.5f, v.GetFloat("Scale", 1.0f))); c.vkTextMode = std::min(2, std::max(0, v.GetInt("TextMode", 0)));
     IniSection& h = ini.Get("Hud");
     c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudAlways = h.GetBool("AlwaysVisible", true);
     c.hudShowMouse = h.GetBool("ShowMouse", true); c.hudHideInMenus = h.GetBool("HideInMenus", false);
@@ -143,7 +149,7 @@ imshared::Config LoadSettingsFile() {
     c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
     for (int i = 0; i < imshared::Config::kHudRows; ++i)
         if (auto* v = h.Find("Row" + std::to_string(i + 1))) snprintf(c.hudRows[i], sizeof(c.hudRows[i]), "%s", v->c_str());
-    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus")) SaveSettingsFile(c);  // older file: add the new keys
+    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus") || !ini.Find("VirtualKeyboard")) SaveSettingsFile(c);  // older file: add the new keys
     return c;
 }
 
@@ -158,7 +164,7 @@ void FxSetHeld(int slot, bool on) {
 
 bool HasTypingEffect(const Mapping& m) {
     for (const auto& fx : m.effects)
-        if (fx.type == kEffectToggleTyping || fx.type == kEffectTypingWhileHeld) return true;
+        if (fx.type == kEffectToggleTyping || fx.type == kEffectTypingWhileHeld || fx.type == kEffectToggleKeyboard) return true;
     return false;
 }
 
@@ -186,7 +192,8 @@ void RunEffects(EventKind kind, int id, const Mapping& m, bool tapBinding) {
                 const bool pulse = fx.mode == kSendPulse || tapBinding;  // a tap has no release: always a short press
                 if (trig) {
                     if (typing || cursorfix::MouseCaptured()) break;     // nothing is sent while typing or while KHA OS is open
-                    if (pulse) inject::Pulse((uint32_t)fx.code, fx.mods, fx.ms);
+                    if (pulse && fx.delay > 0) inject::PulseDelayed((uint32_t)fx.code, fx.mods, fx.ms, fx.delay);
+                    else if (pulse) inject::Pulse((uint32_t)fx.code, fx.mods, fx.ms);
                     else if (!FxHeld(slot)) { inject::Press((uint32_t)fx.code, fx.mods); FxSetHeld(slot, true); }
                     char b[64]; snprintf(b, sizeof(b), "sent key %d%s", fx.code, pulse ? " (pulse)" : "");
                     PushLine(b);
@@ -196,6 +203,7 @@ void RunEffects(EventKind kind, int id, const Mapping& m, bool tapBinding) {
                 }
                 break;
             }
+            case kEffectToggleKeyboard: if (trig) vk::Toggle(); break;
             default: break;
         }
     }
@@ -305,14 +313,15 @@ DWORD WINAPI HookXInput(DWORD index, XINPUT_STATE* st) {
         if (diff) {
             for (int bit = 0; bit < 16; ++bit) {
                 WORD m = (WORD)(1u << bit);
-                if (diff & m) Feed(kGamepadBase + m, (b & m) != 0);
+                if (diff & m) { Feed(kGamepadBase + m, (b & m) != 0); vk::PadButton(m, (b & m) != 0); }
             }
             g_prevPad = b;
         }
         bool lt = st->Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
         bool rt = st->Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
-        if (lt != g_prevLT) { g_prevLT = lt; Feed(kGamepadBase + 9, lt); }
-        if (rt != g_prevRT) { g_prevRT = rt; Feed(kGamepadBase + 10, rt); }
+        if (lt != g_prevLT) { g_prevLT = lt; Feed(kGamepadBase + 9, lt); vk::PadButton(9, lt); }
+        if (rt != g_prevRT) { g_prevRT = rt; Feed(kGamepadBase + 10, rt); vk::PadButton(10, rt); }
+        vk::PadSticks(st->Gamepad.sThumbLX, st->Gamepad.sThumbLY);
         OnFrame();
     }
     return r;
@@ -469,7 +478,7 @@ HudSnapshot GetHudSnapshot(float keep) {
 }
 void MonitorTouch() { g_monitorUntil = w32::Now() + 1.5; }
 bool HudEnabled() { return g_hudOn != 0; }
-bool HudNeedsDraw() { return g_hudOn != 0 || inputgate::Typing() || w32::Now() < g_drawUntil; }
+bool HudNeedsDraw() { return g_hudOn != 0 || inputgate::Typing() || vk::IsOpen() || w32::Now() < g_drawUntil; }
 void ShowToast(const std::string& text) {
     EnterCriticalSection(&g_hudLock);
     g_toasts.push_back({text, w32::Now()});
@@ -506,7 +515,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.8.1 ---");
+    w32::Log("--- Input Manager LE 0.9.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {
@@ -531,6 +540,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     inputgate::Config gc;
     gc.blockKey = g_blockKey; gc.blockMouse = g_cfg.blockMouse; gc.blockPadNav = g_cfg.blockPadNav; gc.blockPadConfirm = g_cfg.blockPadConfirm;
     gc.captured = [] { return cursorfix::MouseCaptured(); };
+    gc.keysCaptured = [] { return cursorfix::HubOnlyCaptured(); };
     inputgate::Start(gc);
     return true;
 }

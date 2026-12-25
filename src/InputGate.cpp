@@ -21,7 +21,7 @@ using ReceiveFn = uint32_t(GATE_FASTCALL*)(void* self, void* edx, void** evn, vo
 struct Entry { void** vtbl; ReceiveFn orig; bool third; };
 Entry g_entries[48];
 volatile LONG g_nEntries = 0, g_nGame = 0, g_nThird = 0;
-volatile LONG g_blocked = 0, g_typing = 0;
+volatile LONG g_blocked = 0, g_typing = 0, g_vk = 0;
 Config g_cfg;
 uint8_t* g_exeBase = nullptr;
 size_t g_exeSize = 0;
@@ -32,12 +32,13 @@ bool IsGameAddress(const void* p) {
     return a >= g_exeBase && a < g_exeBase + g_exeSize;
 }
 
-bool BlockForGame(const uint8_t* e) {
+bool BlockForGame(const uint8_t* e, bool keysOn, bool vk) {
     const uint32_t dev = *(const uint32_t*)(e + 4), type = *(const uint32_t*)(e + 8);
     if (dev == 1) return g_cfg.blockMouse;  // mouse: movement, buttons, wheel
+    if (dev == 2 && vk) return true;        // virtual keyboard open: every gamepad event is for it
     if (type == 0) {                        // button
         const uint32_t key = *(const uint32_t*)(e + 0x14);
-        if (dev == 0) return key < 256 && g_cfg.blockKey && g_cfg.blockKey[key];
+        if (dev == 0) return keysOn && key < 256 && g_cfg.blockKey && g_cfg.blockKey[key];
         if (dev == 2) {
             if (g_cfg.blockPadNav && (key == 1 || key == 2 || key == 4 || key == 8)) return true;
             if (g_cfg.blockPadConfirm && key == 0x1000) return true;
@@ -90,8 +91,10 @@ uint32_t GATE_FASTCALL Hook(void* self, void* edx, void** evn, void* dispatcher)
         if (!g_typing) return en->orig(self, edx, evn, dispatcher);
         return Filtered(en, self, edx, evn, dispatcher, BlockForOthers);
     }
-    if (!g_cfg.captured || !g_cfg.captured()) return en->orig(self, edx, evn, dispatcher);
-    return Filtered(en, self, edx, evn, dispatcher, BlockForGame);
+    const bool vk = g_vk != 0;
+    if (!vk && (!g_cfg.captured || !g_cfg.captured())) return en->orig(self, edx, evn, dispatcher);
+    const bool keysOn = g_cfg.keysCaptured ? g_cfg.keysCaptured() : (g_cfg.captured && g_cfg.captured());
+    return Filtered(en, self, edx, evn, dispatcher, [keysOn, vk](const uint8_t* e) { return BlockForGame(e, keysOn, vk); });
 }
 
 bool Readable(const void* p, size_t n) {
@@ -166,6 +169,7 @@ void Start(const Config& cfg) {
 }
 void Update(const Config& cfg) { g_cfg = cfg; }
 void SetTyping(bool on) { g_typing = on ? 1 : 0; }
+void SetVirtualKeyboard(bool on) { g_vk = on ? 1 : 0; }
 bool Typing() { return g_typing != 0; }
 long BlockedEvents() { return g_blocked; }
 long PatchedSinks() { return g_nGame; }

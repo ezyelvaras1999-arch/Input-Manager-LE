@@ -5,6 +5,7 @@
 #include "HudView.h"
 #include "ImShared.h"
 #include "KhaosPage.h"
+#include "VKeyboard.h"
 #include "Win32Hooks.h"
 #include "imgui.h"
 #include "backends/imgui_impl_dx9.h"
@@ -97,8 +98,10 @@ bool DrawHud(IDirect3DDevice9* dev, bool requireTarget) {
             g_prevTime = now;
             io.DisplaySize = ImVec2((float)w, (float)h);
             ImGui_ImplDX9_NewFrame();
+            vk::FeedMouse(io, (float)w, (float)h);
             ImGui::NewFrame();
             hudview::Draw(imshared::GetConfig(), imshared::GetHudSnapshot(1.0f), (float)w, (float)h);
+            vk::Draw((float)w, (float)h);
             ImGui::EndFrame();
             ImGui::Render();
             ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());

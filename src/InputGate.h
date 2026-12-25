@@ -11,11 +11,13 @@ struct Config {
     bool blockMouse = true;
     bool blockPadNav = true;         // D-pad + left stick
     bool blockPadConfirm = true;     // A
-    bool (*captured)() = nullptr;    // true while input must be hidden from the game
+    bool (*captured)() = nullptr;    // true while the mouse and the gamepad must be hidden from the game
+    bool (*keysCaptured)() = nullptr;  // true while the keys in blockKey must be hidden (KHA OS only: the virtual keyboard needs them to type)
 };
 void Start(const Config& cfg);
 void Update(const Config& cfg);  // settings changed in the page
 void SetTyping(bool on);
+void SetVirtualKeyboard(bool on);  // the gamepad belongs to the virtual keyboard: the game receives none of it
 bool Typing();
 long BlockedEvents();
 long PatchedSinks();

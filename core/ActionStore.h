@@ -29,6 +29,7 @@ inline void SaveActions(Engine& e, const std::string& path) {
             s.SetInt("Effect" + std::to_string(k) + "Mods", m.effects[k].mods);
             s.SetInt("Effect" + std::to_string(k) + "Mode", m.effects[k].mode);
             s.SetInt("Effect" + std::to_string(k) + "Ms", m.effects[k].ms);
+            s.SetInt("Effect" + std::to_string(k) + "Delay", m.effects[k].delay);
         }
     }
     ini.Save(path);
@@ -61,6 +62,7 @@ inline bool LoadActions(Engine& e, const std::string& path) {
             fx.mods = s.GetInt("Effect" + std::to_string(k) + "Mods", 0);
             fx.mode = s.GetInt("Effect" + std::to_string(k) + "Mode", kSendFollow);
             fx.ms = s.GetInt("Effect" + std::to_string(k) + "Ms", 80);
+            fx.delay = s.GetInt("Effect" + std::to_string(k) + "Delay", 0);
             if (fx.type != kEffectNone) m.effects.push_back(fx);
         }
         e.SetMapping(id, m);

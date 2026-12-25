@@ -22,6 +22,7 @@ IsOpenFn g_panels[64];
 volatile LONG g_panelCount = 0;
 volatile LONG g_enabled = 1, g_restoreHidden = 1;
 bool (*g_pageProbe)() = nullptr;
+volatile LONG g_extra = 0;
 
 HWND g_hwnd = nullptr;
 WNDPROC g_prevProc = nullptr;
@@ -30,7 +31,7 @@ bool g_unicode = false;
 using SetCursorFn = HCURSOR(WINAPI*)(HCURSOR);
 SetCursorFn g_origSetCursor = nullptr;
 HCURSOR WINAPI HookSetCursor(HCURSOR c) {
-    if (!c && HubOpen()) { static HCURSOR arrow = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW); c = arrow; }
+    if (!c && (HubOpen() || g_extra)) { static HCURSOR arrow = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW); c = arrow; }
     return g_origSetCursor(c);
 }
 
@@ -78,7 +79,7 @@ bool g_wasOpen = false;
 int g_added = 0;
 DWORD g_tickThread = 0;  // the thread that owns the cursor state: the window's thread, or the input polling thread until it is known
 void Tick() {
-    const bool open = HubOpen();
+    const bool open = HubOpen() || g_extra != 0;
     if (open) {
         for (int i = 0; i < 32; ++i) {
             CURSORINFO ci = {}; ci.cbSize = sizeof(ci);
@@ -172,7 +173,16 @@ DWORD WINAPI Worker(void*) {
 
 bool HubOpen() { uint8_t* k = g_khaos; return g_enabled && k && k[kRvaHubOpen]; }
 
+bool HubOnlyCaptured() {
+    if (!g_enabled) return false;
+    if (HubOpen()) return true;
+    if (g_pageProbe && g_pageProbe()) return true;
+    for (LONG i = 0; i < g_panelCount; ++i) if (g_panels[i]()) return true;
+    return false;
+}
+
 bool MouseCaptured() {
+    if (g_extra) return true;
     if (!g_enabled) return false;
     if (HubOpen()) return true;
     if (g_pageProbe && g_pageProbe()) return true;
@@ -187,6 +197,8 @@ void TickFromInput() {
 }
 
 void SetEnabled(bool on) { g_enabled = on ? 1 : 0; }
+void SetExtraCapture(bool on) { g_extra = on ? 1 : 0; }
+void* GameWindow() { return (void*)g_hwnd; }
 void SetRestoreHidden(bool on) { g_restoreHidden = on ? 1 : 0; }
 void SetPageProbe(bool (*probe)()) { g_pageProbe = probe; }
 

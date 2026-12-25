@@ -36,6 +36,7 @@ enum EffectType : int {
     kEffectToggleMonitor = 3,     // on-screen key monitor on / off
     kEffectMessage = 4,           // message on the screen (text)
     kEffectSendKey = 5,           // send a keyboard key (with optional Shift / Ctrl / Alt) to the game
+    kEffectToggleKeyboard = 6,    // open / close the virtual keyboard
 };
 enum SendMode : int { kSendFollow = 0, kSendPulse = 1 };  // follow: held while the input is held; pulse: a short press
 enum SendMods : int { kModShift = 1, kModCtrl = 2, kModAlt = 4 };
@@ -46,6 +47,7 @@ struct ActionEffect {
     int mods = 0;      // kEffectSendKey: SendMods bits
     int mode = kSendFollow;
     int ms = 80;       // kEffectSendKey, pulse length
+    int delay = 0;     // kEffectSendKey, ms to wait before sending (several effects make a short macro)
 };
 
 struct Mapping {

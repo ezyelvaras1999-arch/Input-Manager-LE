@@ -2,7 +2,7 @@
 
 **Como usar (português): [docs/COMO-USAR.md](docs/COMO-USAR.md).**
 
-**0.8.1:** the monitor hides for the menus named in `HideMenus` (a list of what COUNTS; mods keep menus open all the time, so the old ignore list hid it forever); the Monitor tab is gone (the Settings tab shows the code of the last key you pressed). **0.8.0:** effect *Send a keyboard key* (gamepad buttons / combos can press keyboard keys for keyboard-only mods; keys are added to DirectInput's state and buffered data). **0.7.1:** every key edge was counted twice (DirectInput reports state and buffered data), which doubled letters typed in the page, and the monitor / Monitor tab entries. **0.7.0:** text fields in the KHA OS page are fed from the keys the Input Manager sees (the game does not always give KHA OS `WM_CHAR`); the monitor can hide itself while a game menu is open (`[Hud] HideInMenus`, `IgnoreMenus`); the Present hook draws when EndScene cannot be hooked. **0.6.1:** the overlay hooks the Direct3D functions themselves (the table patch never fired on one setup), the game window search never gives up, and the cursor is also restored from the input thread. **0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
+**0.9.0:** virtual keyboard (mouse and gamepad, layout-aware labels, Shift / Caps, effect *Toggle virtual keyboard*); a delay on *Send a keyboard key* makes short key sequences. **0.8.1:** the monitor hides for the menus named in `HideMenus` (a list of what COUNTS; mods keep menus open all the time, so the old ignore list hid it forever); the Monitor tab is gone (the Settings tab shows the code of the last key you pressed). **0.8.0:** effect *Send a keyboard key* (gamepad buttons / combos can press keyboard keys for keyboard-only mods; keys are added to DirectInput's state and buffered data). **0.7.1:** every key edge was counted twice (DirectInput reports state and buffered data), which doubled letters typed in the page, and the monitor / Monitor tab entries. **0.7.0:** text fields in the KHA OS page are fed from the keys the Input Manager sees (the game does not always give KHA OS `WM_CHAR`); the monitor can hide itself while a game menu is open (`[Hud] HideInMenus`, `IgnoreMenus`); the Present hook draws when EndScene cannot be hooked. **0.6.1:** the overlay hooks the Direct3D functions themselves (the table patch never fired on one setup), the game window search never gives up, and the cursor is also restored from the input thread. **0.6:** actions can do things by themselves (typing mode, key monitor, messages); typing mode; messages on the screen; the monitor draws in two ways. **0.5:** the key monitor draws itself in the game and no longer depends on KHA OS (it used to make KHA OS treat a menu as open, which blocked the game). **0.4:** keyboard / mouse look for the monitor. **0.3:** on-screen key monitor. **0.2:** settings page inside KHA OS, cursor / input fixes. See "KHA OS page" below.
 
 Skyrim **Legendary Edition** (1.9.32.0.8) · SKSE 1.7.3 · 32-bit.
 
@@ -59,6 +59,14 @@ A S D, CTRL C V.
 
 It is drawn from a hook on the game's Direct3D 9 device (`EndScene`), with its own Dear ImGui context. It does not use KHA OS,
 never reports a menu as open and never blocks the game. (`ReportsOpenToKhaos` from older versions is gone.)
+
+## Virtual keyboard
+
+An on-screen keyboard to type into the game's text fields, with the mouse or the gamepad (D-pad / left stick choose, A types, B backspace,
+X space, Y shift, LB / RB cursor left / right, LT caps, RT delete, Start enter, Back close). Open it with the effect
+*Toggle virtual keyboard* or from the Settings tab. It sends DirectInput keys (`[VirtualKeyboard] TextMode=0`); if a text field ignores
+them, `TextMode=1` also posts the characters to the game window. While it is open the game does not get the mouse or the gamepad and
+other mods' keyboard hotkeys are silenced (typing mode).
 
 ## Typing mode and effects
 
