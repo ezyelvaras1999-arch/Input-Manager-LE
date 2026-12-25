@@ -9,6 +9,7 @@
 namespace menuwatch {
 namespace {
 constexpr uintptr_t kMenuManagerPtr = 0x012E3548;
+constexpr uintptr_t kInputManagerPtr = 0x012E7458;  // SKSE 1.7.3: *(InputManager**); allowTextInput is the byte at +0x98
 
 bool Readable(const void* p, size_t n) {
     MEMORY_BASIC_INFORMATION mbi;
@@ -79,6 +80,20 @@ bool AnyBlockingMenuOpen(const char* countCsv) {
         w32::Log("MenuWatch: open menus [%s] -> %s", text.c_str(), blocking ? "a menu is open" : "no menu");
     }
     return blocking;
+}
+
+bool TextInputActive() {
+    void** pp = (void**)kInputManagerPtr;
+    if (!Readable(pp, 4)) return false;
+    const uint8_t* im = (const uint8_t*)*pp;
+    if (!im || !Readable(im, 0x9C)) return false;
+    const bool on = im[0x98] != 0;
+    static int last = -1;
+    if (last != (on ? 1 : 0)) {
+        last = on ? 1 : 0;
+        w32::Log("MenuWatch: text input %s (flag=%u, open menus [%s])", on ? "ON" : "off", (unsigned)im[0x98], g_text.c_str());
+    }
+    return on;
 }
 
 std::string OpenMenusText() { return g_text; }

@@ -118,8 +118,13 @@ Também há um botão *Open the virtual keyboard now* em **Settings**. Primeiro 
 As letras mostradas seguem o **teu** layout de teclado (se tens `ç` ou acentos, aparecem).
 Enquanto está aberto, o jogo não recebe o rato nem o comando, e os atalhos de outros mods ficam calados (aparece TYPING MODE).
 
-**Se nada for escrito no campo de texto:** em **Settings**, *How it types*, escolhe *Keys + characters sent to the window*
-(ou *Characters sent to the window*). O padrão envia teclas do teclado, como o envio de teclas da secção 5c.
+**Abrir sozinho:** em **Settings**, *Open by itself when a text field is selected*: *Always* (por defeito), *Only while you use the gamepad*
+ou *Never*. O jogo sabe quando um campo de texto está selecionado; nesse momento o teclado abre, e fecha quando saíres do campo.
+Se o fechares à mão (Back), só volta a abrir no campo seguinte. O `InputManager.log` regista `MenuWatch: text input ON/off`.
+
+**Como escreve:** em **Settings**, *How it types*. O padrão (*Characters sent to the window*) envia **caracteres**, como quando escreves de verdade;
+Backspace, Enter, setas e Delete vão sempre como teclas. A opção *Keyboard keys* envia as letras como teclas, e o jogo pode lê-las como teclas
+de menu (era o que fazia sair do campo de texto).
 
 ## 5c. Usar o comando em mods feitos para teclado
 

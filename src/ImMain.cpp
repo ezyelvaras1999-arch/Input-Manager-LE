@@ -12,6 +12,7 @@
 #include "InputManagerAPI.h"
 #include "D3DHud.h"
 #include "KhaosPage.h"
+#include "../core/AutoOpen.h"
 #include "MenuWatch.h"
 #include "Win32Hooks.h"
 #include <algorithm>
@@ -116,7 +117,7 @@ void SaveSettingsFile(const imshared::Config& c) {
     s.Set("NavigationKeys", c.navKeys); s.Set("ConfirmKeys", c.confirmKeys);
     s.SetInt("BlockPadNavigation", c.blockPadNav); s.SetInt("BlockPadConfirm", c.blockPadConfirm);
     IniSection& v = ini.Get("VirtualKeyboard");
-    v.SetFloat("Scale", c.vkScale); v.SetInt("TextMode", c.vkTextMode);
+    v.SetFloat("Scale", c.vkScale); v.SetInt("Typing", c.vkTextMode); v.SetInt("AutoOpen", c.vkAutoOpen);
     IniSection& h = ini.Get("Hud");
     h.SetInt("KeyMonitor", c.hudKeyMonitor); h.SetInt("AlwaysVisible", c.hudAlways); h.SetInt("ShowMouse", c.hudShowMouse);
         h.SetInt("HideInMenus", c.hudHideInMenus); h.Set("HideMenus", c.hudHideMenus);
@@ -139,7 +140,7 @@ imshared::Config LoadSettingsFile() {
     if (auto* v = s.Find("NavigationKeys")) snprintf(c.navKeys, sizeof(c.navKeys), "%s", v->c_str());
     if (auto* v = s.Find("ConfirmKeys")) snprintf(c.confirmKeys, sizeof(c.confirmKeys), "%s", v->c_str());
     IniSection& v = ini.Get("VirtualKeyboard");
-    c.vkScale = std::min(3.0f, std::max(0.5f, v.GetFloat("Scale", 1.0f))); c.vkTextMode = std::min(2, std::max(0, v.GetInt("TextMode", 0)));
+    c.vkScale = std::min(3.0f, std::max(0.5f, v.GetFloat("Scale", 1.0f))); c.vkTextMode = std::min(2, std::max(0, v.GetInt("Typing", 2))); c.vkAutoOpen = std::min(2, std::max(0, v.GetInt("AutoOpen", 2)));
     IniSection& h = ini.Get("Hud");
     c.hudKeyMonitor = h.GetBool("KeyMonitor", false); c.hudAlways = h.GetBool("AlwaysVisible", true);
     c.hudShowMouse = h.GetBool("ShowMouse", true); c.hudHideInMenus = h.GetBool("HideInMenus", false);
@@ -149,7 +150,7 @@ imshared::Config LoadSettingsFile() {
     c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
     for (int i = 0; i < imshared::Config::kHudRows; ++i)
         if (auto* v = h.Find("Row" + std::to_string(i + 1))) snprintf(c.hudRows[i], sizeof(c.hudRows[i]), "%s", v->c_str());
-    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus") || !ini.Find("VirtualKeyboard")) SaveSettingsFile(c);  // older file: add the new keys
+    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus") || !ini.Find("VirtualKeyboard") || !ini.Find("VirtualKeyboard")->Find("AutoOpen")) SaveSettingsFile(c);  // older file: add the new keys
     return c;
 }
 
@@ -233,6 +234,7 @@ void Note(uint32_t key, bool down) {
         PushLine(b);
     }
 }
+double g_lastPadInput = -1, g_lastKbmInput = -1;  // which device the player used last
 uint8_t g_edge[512];  // last state seen per key / mouse button: DirectInput reports each edge twice (state + buffered data)
 bool NewEdge(uint32_t key, bool down) {
     if (key >= 512) return true;
@@ -241,7 +243,7 @@ bool NewEdge(uint32_t key, bool down) {
     g_edge[key] = v;
     return true;
 }
-void Feed(uint32_t key, bool down) { if (!NewEdge(key, down)) return; Note(key, down); if (key < 256) khaospage::TextKey(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
+void Feed(uint32_t key, bool down) { if (!NewEdge(key, down)) return; (key >= kGamepadBase ? g_lastPadInput : g_lastKbmInput) = w32::Now(); Note(key, down); if (key < 256) khaospage::TextKey(key, down); if (g_hudOn) HudKey(key, down); g_engine.Feed(key, down, w32::Now()); }
 void Pulse(uint32_t key) { double t = w32::Now(); Note(key, true); if (g_hudOn) { HudKey(key, true); HudKey(key, false); } g_engine.Feed(key, true, t); g_engine.Feed(key, false, t); }
 
 uint8_t g_prevKeys[256];
@@ -273,6 +275,20 @@ void OnData(w32::DevKind kind, const DIDEVICEOBJECTDATA* d, DWORD n) {
     }
 }
 
+imcore::AutoOpen g_autoOpen;
+double g_nextAuto = 0;
+void AutoKeyboardTick(double t) {
+    if (t < g_nextAuto) return;
+    g_nextAuto = t + 0.05;
+    const int mode = g_cfg.vkAutoOpen;
+    const bool text = mode != 0 && menuwatch::TextInputActive();
+    switch (g_autoOpen.Update(t, text, vk::IsOpen(), mode, g_lastPadInput > g_lastKbmInput)) {
+        case imcore::AutoOpen::kOpen: w32::Log("virtual keyboard: opening by itself (a text field has the focus)"); vk::Open(); break;
+        case imcore::AutoOpen::kClose: vk::Close(); break;
+        default: break;
+    }
+}
+
 void SaveIfDirty() {
     if (g_engine.TakeDirty()) {
         SaveActions(g_engine, g_actionsPath);
@@ -283,6 +299,7 @@ void OnFrame() {
     double t = w32::Now();
     cursorfix::TickFromInput();
     inject::Tick();
+    AutoKeyboardTick(t);
     g_engine.Tick(t);
     if (t - g_lastSave > 1.0) { g_lastSave = t; SaveIfDirty(); }
     if (t - g_lastDiag > 5.0) {
@@ -515,7 +532,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.9.0 ---");
+    w32::Log("--- Input Manager LE 0.9.1 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {

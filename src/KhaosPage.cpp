@@ -407,10 +407,14 @@ void PageSettings() {
     ImGui::TextWrapped("An on-screen keyboard to type into the game's text fields. Open it with an action that has the effect \"Toggle virtual keyboard\" (Actions tab). With the mouse: click the keys. With the gamepad: D-pad or left stick to choose, A types, B backspace, X space, Y shift, LB / RB move the text cursor, LT caps, RT delete, Start enter, Back closes.");
     ImGui::SliderFloat("Keyboard size", &s_cfg.vkScale, 0.5f, 2.5f, "%.2f", ImGuiSliderFlags_NoInput);
     if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
-    const char* vkModes[] = {"Keyboard keys (default)", "Keys + characters sent to the window", "Characters sent to the window"};
-    ImGui::SetNextItemWidth(330);
+    const char* vkModes[] = {"Keyboard keys (the game may read them as menu keys)", "Keys + characters", "Characters sent to the window (recommended)"};
+    ImGui::SetNextItemWidth(430);
     if (ImGui::Combo("How it types", &s_cfg.vkTextMode, vkModes, 3)) changed = true;
-    ImGui::TextDisabled("If nothing is typed in a text field, try the second option.");
+    ImGui::TextDisabled("Characters work like real typing. Backspace, Enter and the arrows are always sent as keys.");
+    const char* autoModes[] = {"Never (open it with an action)", "Only while you use the gamepad", "Always"};
+    ImGui::SetNextItemWidth(330);
+    if (ImGui::Combo("Open by itself when a text field is selected", &s_cfg.vkAutoOpen, autoModes, 3)) changed = true;
+    ImGui::TextDisabled("It closes by itself when you leave the field. If you close it by hand it stays closed until the next field.");
     if (ImGui::Button(vk::IsOpen() ? "Close the virtual keyboard" : "Open the virtual keyboard now")) vk::Toggle();
 
     Section("Typing mode");

@@ -20,7 +20,8 @@ struct Config {
     float hudScale = 1.0f, hudOpacity = 0.8f, hudFade = 3.0f;
     // virtual keyboard
     float vkScale = 1.0f;
-    int vkTextMode = 0;                // how it types: 0 keys (DirectInput), 1 keys + characters sent to the window, 2 characters only
+    int vkTextMode = 2;                // how it types: 0 keys (DirectInput), 1 keys + characters sent to the window, 2 characters only (default)
+    int vkAutoOpen = 2;                // opens by itself when a text field has the focus: 0 never, 1 only with the gamepad, 2 always
     // Key layout, one text row each: "offset;code[:label[:width]],code..." (codes: DirectInput scan code, mouse 256+n).
     static constexpr int kHudRows = 6;
     char hudRows[kHudRows][200];
