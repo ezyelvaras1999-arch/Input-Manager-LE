@@ -418,11 +418,13 @@ void PageSettings() {
     if (ImGui::Button(vk::IsOpen() ? "Close the virtual keyboard" : "Open the virtual keyboard now")) vk::Toggle();
 
     Section("Typing mode");
+    changed |= ImGui::Checkbox("Switch typing mode on by itself while a text field is selected", &s_cfg.autoTyping);
     ImGui::TextWrapped("While typing mode is on, the hotkeys of other mods (Papyrus OnKeyDown and plugins' own) stop seeing the keyboard, and Input Manager actions stay quiet except the typing-mode ones. The game and KHA OS still get every key, so text fields work. A \"TYPING MODE\" label shows on the screen.");
     ImGui::TextWrapped("To use it, give an action the effect \"Toggle typing mode\" (Actions tab, \"When it fires\") and choose its key.");
     if (ImGui::Button(imshared::TypingActive() ? "Switch typing mode OFF now" : "Switch typing mode ON now")) imshared::SetTyping(!imshared::TypingActive());
 
     Section("Diagnostics");
+    changed |= ImGui::Checkbox("Send Papyrus mod events when an action fires (InputManager_ActionTriggered / _ActionReleased)", &s_cfg.papyrusEvents);
     changed |= ImGui::Checkbox("Write every action event to InputManager.log", &s_cfg.logEvents);
 
     if (changed) imshared::SetConfig(s_cfg);

@@ -88,6 +88,9 @@ Em cada ação, a secção **When it fires** tem efeitos:
 O modo de escrita é para **outros** campos de texto do jogo (por exemplo, o nome da personagem na criação) quando tens mods com atalhos.
 Para o testar: liga-o (ação com o efeito, ou o botão em Settings), abre um campo de texto do jogo e escreve; os atalhos dos outros mods não devem disparar.
 
+**Automático:** em *Settings*, *Switch typing mode on by itself while a text field is selected* (ligado por defeito) liga o modo de escrita
+sozinho enquanto um campo de texto está selecionado e desliga quando sais, sem avisos. É o que o mod Type Mode faz.
+
 **Modo de escrita:** serve para escrever num campo de texto sem que os atalhos de **outros mods** disparem (por exemplo, escrever um nome e a
 letra "i" abrir um menu de um mod). Enquanto está ligado, esses mods deixam de ver o teclado. O jogo continua a receber as teclas,
 por isso o campo de texto funciona. Aparece **TYPING MODE** no ecrã. Para o usar, cria uma ação, dá-lhe o efeito
@@ -149,6 +152,35 @@ No jogo, carrega em F8: deve abrir o inventário (ou o menu que o Tab abre). Com
 **Limite que ainda não sei:** o Skyrim pode ignorar o teclado quando está a usar o comando. Se uma tecla enviada funcionar com o teclado
 mas não com o comando ligado, diz-me, porque é o primeiro ponto a resolver. Por agora só se enviam teclas do teclado (não botões do rato).
 
+## 5e. Eventos Papyrus (para mods em script)
+
+Sempre que uma ação dispara ou é largada, o Input Manager envia um **ModEvent** do SKSE, como o original:
+
+- `InputManager_ActionTriggered` e `InputManager_ActionReleased`
+- `strArg` = nome da ação, `numArg` = número (ID) da ação
+
+Um script de um mod ouve assim:
+
+```papyrus
+Event OnInit()
+    RegisterForModEvent("InputManager_ActionTriggered", "OnActionTriggered")
+    RegisterForModEvent("InputManager_ActionReleased", "OnActionReleased")
+EndEvent
+
+Event OnActionTriggered(string eventName, string strArg, float numArg, Form sender)
+    If strArg == "A Minha Acao"
+        ; faz algo
+    EndIf
+EndEvent
+```
+
+**Como o jogador escolhe a tecla:** na página do Input Manager cria uma ação com **exatamente esse nome** (`A Minha Acao`) e escolhe a tecla ou o botão.
+O script reage a essa ação. Pode desligar-se em *Settings* (*Send Papyrus mod events...*) ou `PapyrusEvents=0` em `Settings.ini`.
+Durante o modo de escrita as ações ficam caladas, e os eventos também.
+
+**Ainda não existe:** as funções Papyrus do original (`InputManager.CreateInput`, `UpdateListener`, ...). Quem as usa precisa de uma versão da página
+onde o jogador cria a ação à mão, como acima.
+
 ## 6. Mouse Mode (precisa de comando)
 
 Usa o comando como rato, por exemplo nos menus do jogo.
@@ -176,7 +208,8 @@ Os restantes botões mudam-se em `SKSE/Plugins/MouseMode/Settings.ini`: cada bot
 
 Também há `MouseSpeed` (velocidade), `Deadzone`, `MouseJoystick` e `DirectionJoystick` (0 = esquerdo, 1 = direito) e `FeedbackBeep` (0 = sem som).
 
-Limite atual: **A e B enviam confirmar / cancelar sempre** enquanto o modo está ligado, e não só dentro de menus.
+**A e B** só funcionam como confirmar / cancelar **dentro de menus** (como no original). Fora de menus não fazem nada enquanto o modo está ligado.
+Se isto te atrapalhar, põe `ConfirmOnlyInMenus=0` em `MouseMode/Settings.ini`.
 
 ## 7. Monitor de teclas no ecrã
 

@@ -8,6 +8,8 @@
 #include "ImShared.h"
 #include "InputGate.h"
 #include "Inject.h"
+#include "PapyrusEvents.h"
+#include "SkseApi.h"
 #include "VKeyboard.h"
 #include "InputManagerAPI.h"
 #include "D3DHud.h"
@@ -24,9 +26,8 @@ namespace IM = InputManagerAPI;
 
 namespace {
 
-// ---- minimal SKSE 1.7.3 plugin interface (no SDK needed) ----
-struct PluginInfo { uint32_t infoVersion; const char* name; uint32_t version; };
-struct SKSEInterface { uint32_t skseVersion, runtimeVersion, editorVersion, isEditor; };
+using PluginInfo = skse::PluginInfo;
+using SKSEInterface = skse::Interface;
 constexpr uint32_t kRuntime_1_9_32 = 0x09200000;
 
 HMODULE g_self = nullptr;
@@ -112,6 +113,7 @@ void SaveSettingsFile(const imshared::Config& c) {
     Ini ini;
     IniSection& s = ini.Get("General");
     s.SetFloat("HoldDuration", c.hold); s.SetFloat("TapWindow", c.tapWindow);
+    s.SetInt("AutoTypingMode", c.autoTyping); s.SetInt("PapyrusEvents", c.papyrusEvents);
     s.SetInt("UnifiedCursor", c.unifiedCursor); s.SetInt("RestoreHiddenCursor", c.restoreHiddenCursor); s.SetInt("LogEvents", c.logEvents);
     s.SetInt("BlockMouse", c.blockMouse); s.SetInt("BlockNavigationKeys", c.blockNavKeys); s.SetInt("BlockConfirmKeys", c.blockConfirmKeys);
     s.Set("NavigationKeys", c.navKeys); s.Set("ConfirmKeys", c.confirmKeys);
@@ -132,6 +134,7 @@ imshared::Config LoadSettingsFile() {
     if (!ini.Load(g_settingsPath)) { SaveSettingsFile(c); return c; }
     IniSection& s = ini.Get("General");
     c.hold = s.GetFloat("HoldDuration", c.hold); c.tapWindow = s.GetFloat("TapWindow", c.tapWindow);
+    c.autoTyping = s.GetBool("AutoTypingMode", true); c.papyrusEvents = s.GetBool("PapyrusEvents", true);
     c.unifiedCursor = s.GetBool("UnifiedCursor", true); c.restoreHiddenCursor = s.GetBool("RestoreHiddenCursor", true);
     c.logEvents = s.GetBool("LogEvents", false);
     c.blockMouse = s.GetBool("BlockMouse", true); c.blockNavKeys = s.GetBool("BlockNavigationKeys", true);
@@ -150,7 +153,7 @@ imshared::Config LoadSettingsFile() {
     c.hudOpacity = std::min(1.0f, std::max(0.1f, h.GetFloat("Opacity", 0.8f)));
     for (int i = 0; i < imshared::Config::kHudRows; ++i)
         if (auto* v = h.Find("Row" + std::to_string(i + 1))) snprintf(c.hudRows[i], sizeof(c.hudRows[i]), "%s", v->c_str());
-    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus") || !ini.Find("VirtualKeyboard") || !ini.Find("VirtualKeyboard")->Find("AutoOpen")) SaveSettingsFile(c);  // older file: add the new keys
+    if (!s.Find("RestoreHiddenCursor") || !h.Find("Row1") || !h.Find("HideInMenus") || !h.Find("HideMenus") || !ini.Find("VirtualKeyboard") || !ini.Find("VirtualKeyboard")->Find("AutoOpen") || !s.Find("AutoTypingMode")) SaveSettingsFile(c);  // older file: add the new keys
     return c;
 }
 
@@ -224,6 +227,7 @@ void Dispatch(EventKind kind, int id, const std::string& name, bool tapBinding) 
     cbs = g_callbacks;
     LeaveCriticalSection(&g_cbLock);
     for (auto cb : cbs) cb(kind == EventKind::Triggered ? 0 : 1, id, name.c_str());
+    if (g_cfg.papyrusEvents) papyrus::SendActionEvent(kind == EventKind::Released, id, name.c_str());
 }
 
 // ------------------------------------------------------------------ input in
@@ -276,17 +280,29 @@ void OnData(w32::DevKind kind, const DIDEVICEOBJECTDATA* d, DWORD n) {
 }
 
 imcore::AutoOpen g_autoOpen;
-double g_nextAuto = 0;
+double g_nextAuto = 0, g_textRisen = -1;
+bool g_prevText = false, g_autoTypingSet = false;
 void AutoKeyboardTick(double t) {
     if (t < g_nextAuto) return;
     g_nextAuto = t + 0.05;
     const int mode = g_cfg.vkAutoOpen;
-    const bool text = mode != 0 && menuwatch::TextInputActive();
+    const bool wantText = mode != 0 || g_cfg.autoTyping || g_autoTypingSet;
+    const bool text = wantText && menuwatch::TextInputActive();
     switch (g_autoOpen.Update(t, text, vk::IsOpen(), mode, g_lastPadInput > g_lastKbmInput)) {
         case imcore::AutoOpen::kOpen: w32::Log("virtual keyboard: opening by itself (a text field has the focus)"); vk::Open(); break;
         case imcore::AutoOpen::kClose: vk::Close(); break;
         default: break;
     }
+    // Typing mode by itself while a text field has the focus (what the Type Mode mod does): other mods' hotkeys stay quiet
+    if (text && !g_prevText) g_textRisen = t;
+    if (g_cfg.autoTyping && text && !g_autoTypingSet && !imshared::TypingActive() && g_textRisen >= 0 && t - g_textRisen >= 0.15) {
+        imshared::SetTyping(true, true); g_autoTypingSet = true;
+    }
+    if (!text) {
+        g_textRisen = -1;
+        if (g_autoTypingSet) { g_autoTypingSet = false; if (!vk::IsOpen()) imshared::SetTyping(false, true); }
+    }
+    g_prevText = text;
 }
 
 void SaveIfDirty() {
@@ -505,11 +521,11 @@ void ShowToast(const std::string& text) {
 }
 bool TypingActive() { return inputgate::Typing(); }
 std::string OpenMenusText() { return menuwatch::OpenMenusText(); }
-void SetTyping(bool on) {
+void SetTyping(bool on, bool quiet) {
     if (inputgate::Typing() == on) return;
     inputgate::SetTyping(on);
     if (on) { inject::ReleaseAll(); g_fxHeld.clear(); }  // typing: nothing stays pressed
-    ShowToast(on ? "Typing mode ON" : "Typing mode OFF");
+    if (!quiet) ShowToast(on ? "Typing mode ON" : "Typing mode OFF");
     w32::Log("typing mode %s", on ? "ON" : "OFF");
 }
 void NoteExternal(const std::string& text) { PushLine(text); }
@@ -522,7 +538,7 @@ __declspec(dllexport) bool SKSEPlugin_Query(const SKSEInterface* skse, PluginInf
     return !skse->isEditor && skse->runtimeVersion == kRuntime_1_9_32;
 }
 
-__declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
+__declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     InitializeCriticalSection(&g_cbLock);
     InitializeCriticalSection(&g_cfgLock);
     InitializeCriticalSection(&g_lineLock);
@@ -532,7 +548,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     CreateDirectoryA(g_dir.c_str(), nullptr);
     w32::LogPath() = g_dir + "\\InputManager.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Input Manager LE 0.9.1 ---");
+    w32::Log("--- Input Manager LE 0.10.0 ---");
     g_settingsPath = g_dir + "\\Settings.ini";
     g_actionsPath = g_dir + "\\Actions.ini";
     {
@@ -544,6 +560,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     }
     if (LoadActions(g_engine, g_actionsPath)) w32::Log("%d action(s) loaded", (int)g_engine.ActionCount());
     g_engine.SetSink(Dispatch);
+    papyrus::Init(skse);
 
     w32::DiCallbacks cb;
     cb.onKeyboardState = OnKeyboardState; cb.onMouseState = OnMouseState; cb.onData = OnData;
@@ -562,6 +579,15 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     return true;
 }
 
+// For Mouse Mode: is one of the menus that count (the HideMenus list) open?
+__declspec(dllexport) bool InputManager_IsMenuOpen() {
+    static double next = 0; static bool cached = false;
+    const double t = w32::Now();
+    if (t < next) return cached;
+    next = t + 0.1;
+    cached = menuwatch::AnyBlockingMenuOpen(imshared::GetConfig().hudHideMenus);
+    return cached;
+}
 __declspec(dllexport) void* GetInputManagerAPI() { return static_cast<IM::IInputManager*>(&g_api); }
 __declspec(dllexport) void* GetInputManagerAPIEx(uint32_t version) {
     return version >= 1 && version <= IM::kAPIVersion2 ? static_cast<void*>(static_cast<IM::IInputManagerV2*>(&g_api)) : nullptr;

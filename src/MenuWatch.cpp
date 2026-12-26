@@ -43,12 +43,19 @@ bool ReadOpen(std::vector<std::string>& out) {
 std::string Lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 std::string Trim(const std::string& s) { size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t"); return a == std::string::npos ? "" : s.substr(a, b - a + 1); }
 
+CRITICAL_SECTION g_lock;
+LONG g_lockInit = 0;
+struct Guard {
+    Guard() { if (InterlockedCompareExchange(&g_lockInit, 1, 0) == 0) { InitializeCriticalSection(&g_lock); InterlockedExchange(&g_lockInit, 2); } while (g_lockInit != 2) Sleep(0); EnterCriticalSection(&g_lock); }
+    ~Guard() { LeaveCriticalSection(&g_lock); }
+};
 double g_next = 0;
 bool g_blocking = false, g_warned = false;
 std::string g_text, g_lastLogged;
 }  // namespace
 
 bool AnyBlockingMenuOpen(const char* countCsv) {
+    Guard guard;
     const double now = w32::Now();
     if (now < g_next) return g_blocking;
     g_next = now + 0.1;
@@ -82,7 +89,14 @@ bool AnyBlockingMenuOpen(const char* countCsv) {
     return blocking;
 }
 
+bool AnyMenuOpen() {
+    Guard guard;
+    std::vector<std::string> open;
+    return ReadOpen(open) && !open.empty();
+}
+
 bool TextInputActive() {
+    Guard guard;
     void** pp = (void**)kInputManagerPtr;
     if (!Readable(pp, 4)) return false;
     const uint8_t* im = (const uint8_t*)*pp;
@@ -96,5 +110,5 @@ bool TextInputActive() {
     return on;
 }
 
-std::string OpenMenusText() { return g_text; }
+std::string OpenMenusText() { Guard guard; return g_text; }
 }  // namespace menuwatch

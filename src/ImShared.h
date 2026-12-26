@@ -8,6 +8,8 @@ namespace imshared {
 
 struct Config {
     float hold = 0.5f, tapWindow = 0.35f;
+    bool autoTyping = true;            // typing mode switches on by itself while a text field has the focus
+    bool papyrusEvents = true;         // send InputManager_ActionTriggered / _ActionReleased mod events
     bool unifiedCursor = true, restoreHiddenCursor = true, logEvents = false;
     bool blockMouse = true, blockNavKeys = true, blockConfirmKeys = true, blockPadNav = true, blockPadConfirm = true;
     // on-screen key monitor (HUD)
@@ -60,7 +62,7 @@ bool HudNeedsDraw();             // monitor on, or a message / the typing indica
 void ShowToast(const std::string& text);
 std::string OpenMenusText();     // names of the game menus open right now (settings page)
 bool TypingActive();
-void SetTyping(bool on);         // typing mode (shows a message)
+void SetTyping(bool on, bool quiet = false);  // typing mode (shows a message unless quiet)
 void MonitorTouch();                            // the page calls it while the Monitor tab is visible
 void NoteExternal(const std::string& text);
 

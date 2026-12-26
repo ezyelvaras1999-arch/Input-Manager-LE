@@ -31,6 +31,7 @@ struct Settings {
     uint32_t confirm = kPad + XINPUT_GAMEPAD_A, cancel = kPad + XINPUT_GAMEPAD_B;
     uint32_t exitMode = kPad + XINPUT_GAMEPAD_BACK;
     bool beep = true;
+    bool confirmOnlyInMenus = true;  // A / B become confirm / cancel only while a menu is open (like the original)
     float mouseSpeed = 12.0f;   // pixels per 1/60 s at full deflection
     float deadzone = 0.15f;
 } S;
@@ -48,7 +49,7 @@ void SaveSettings() {
     s.SetInt("ButtonRightClick", S.rightClick); s.SetInt("ButtonLeftClick", S.leftClick);
     s.SetInt("ButtonScrollClick", S.scrollClick);
     s.SetInt("ButtonConfirm", S.confirm); s.SetInt("ButtonCancel", S.cancel); s.SetInt("ButtonExitMouseMode", S.exitMode);
-    s.SetInt("FeedbackBeep", S.beep); s.SetFloat("MouseSpeed", S.mouseSpeed); s.SetFloat("Deadzone", S.deadzone);
+    s.SetInt("FeedbackBeep", S.beep); s.SetInt("ConfirmOnlyInMenus", S.confirmOnlyInMenus); s.SetFloat("MouseSpeed", S.mouseSpeed); s.SetFloat("Deadzone", S.deadzone);
     ini.Save(g_iniPath);
 }
 void LoadSettings() {
@@ -62,7 +63,7 @@ void LoadSettings() {
     S.scrollClick = s.GetInt("ButtonScrollClick", S.scrollClick);
     S.confirm = s.GetInt("ButtonConfirm", S.confirm); S.cancel = s.GetInt("ButtonCancel", S.cancel);
     S.exitMode = s.GetInt("ButtonExitMouseMode", S.exitMode);
-    S.beep = s.GetBool("FeedbackBeep", true); S.mouseSpeed = s.GetFloat("MouseSpeed", 12.0f); S.deadzone = s.GetFloat("Deadzone", 0.15f);
+    S.beep = s.GetBool("FeedbackBeep", true); S.confirmOnlyInMenus = s.GetBool("ConfirmOnlyInMenus", true); S.mouseSpeed = s.GetFloat("MouseSpeed", 12.0f); S.deadzone = s.GetFloat("Deadzone", 0.15f);
 }
 
 // ---------------------------------------------------------------- mouse output
@@ -110,6 +111,7 @@ void Transition(bool now, bool& was, DWORD downFlag, DWORD upFlag) {
     was = now;
 }
 
+bool (*g_isMenuOpen)() = nullptr;  // InputManager.dll: a menu is open
 w32::XInputGetStateFn g_orig = nullptr;
 DWORD WINAPI HookXInput(DWORD index, XINPUT_STATE* st) {
     DWORD r = g_orig(index, st);
@@ -157,8 +159,9 @@ DWORD WINAPI HookXInput(DWORD index, XINPUT_STATE* st) {
     // every mapped button is consumed; confirm / cancel become the game's A / B ("accept" / "cancel")
     const bool confirmDown = IsDown(S.confirm, raw), cancelDown = IsDown(S.cancel, raw);
     for (uint32_t c : {S.leftClick, S.rightClick, S.scrollClick, S.scrollUp, S.scrollDown, S.confirm, S.cancel}) Strip(c, out);
-    if (confirmDown) out.wButtons |= XINPUT_GAMEPAD_A;
-    if (cancelDown) out.wButtons |= XINPUT_GAMEPAD_B;
+    const bool inMenu = !S.confirmOnlyInMenus || !g_isMenuOpen || g_isMenuOpen();  // outside menus they are swallowed, as in the original
+    if (confirmDown && inMenu) out.wButtons |= XINPUT_GAMEPAD_A;
+    if (cancelDown && inMenu) out.wButtons |= XINPUT_GAMEPAD_B;
     st->Gamepad = out;
     return r;
 }
@@ -190,6 +193,8 @@ DWORD WINAPI Setup(void*) {
             w32::Log("action '%s' created (RB hold)", kActionName);
         }
     }
+    if (HMODULE im = GetModuleHandleW(L"InputManager.dll")) g_isMenuOpen = (bool (*)())GetProcAddress(im, "InputManager_IsMenuOpen");
+    w32::Log(g_isMenuOpen ? "menu detection available: Confirm / Cancel only act inside menus" : "menu detection not available: Confirm / Cancel always act");
     S.hasInitializedInput = true;
     SaveSettings();
     if (g_actionId >= 0) IM::_API->UpdateListener(0, g_actionId, "Mouse Mode", "Toggle Mouse Mode", true, nullptr, 0, nullptr, 0);
@@ -211,7 +216,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface*) {
     g_iniPath = g_dir + "\\Settings.ini";
     w32::LogPath() = g_dir + "\\MouseMode.log";
     remove(w32::LogPath().c_str());
-    w32::Log("--- Mouse Mode LE 0.9.1 ---");
+    w32::Log("--- Mouse Mode LE 0.10.0 ---");
     LoadSettings();
     if (HANDLE t = CreateThread(nullptr, 0, Setup, nullptr, 0, nullptr)) CloseHandle(t);
     return true;
